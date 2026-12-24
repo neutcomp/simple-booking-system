@@ -523,7 +523,7 @@ final class Simple_Booking_System
                 </section>
                 <section class="sbs-panel">
                     <h2><?php esc_html_e('Bulk invitation settings', 'simple-booking-system'); ?></h2>
-                    <p><?php esc_html_e('These settings control future bulk invitation emails. Existing booking links are not revoked.', 'simple-booking-system'); ?></p>
+                    <p><?php esc_html_e('Members with disabled invitations receive no invitation emails and their booking links do not work until invitations are enabled again.', 'simple-booking-system'); ?></p>
                     <?php foreach ([
                         'disable' => __('Disable invitations for all members', 'simple-booking-system'),
                         'enable' => __('Enable invitations for all members', 'simple-booking-system'),
@@ -558,7 +558,7 @@ final class Simple_Booking_System
                         <td><?php echo esc_html($member->email); ?></td>
                         <td><?php echo $member->invite_disabled ? esc_html__('Disabled', 'simple-booking-system') : esc_html__('Enabled', 'simple-booking-system'); ?></td>
                         <td class="sbs-actions">
-                            <?php $invite_token = $this->get_or_create_invite_token($member); ?>
+                            <?php $invite_token = $member->invite_disabled ? null : $this->get_or_create_invite_token($member); ?>
                             <?php if ($invite_token !== null) : ?>
                                 <a class="button" href="<?php echo esc_url($this->get_invite_url($invite_token)); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e('Open booking link', 'simple-booking-system'); ?></a>
                             <?php else : ?>
@@ -1465,7 +1465,7 @@ final class Simple_Booking_System
         }
         global $wpdb;
         return $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$this->members_table} WHERE invite_token_hash = %s",
+            "SELECT * FROM {$this->members_table} WHERE invite_token_hash = %s AND invite_disabled = 0",
             hash('sha256', $token)
         ));
     }

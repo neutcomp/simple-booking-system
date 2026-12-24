@@ -107,8 +107,8 @@ msgstr "CSV importeren"
 msgid "Bulk invitation settings"
 msgstr "Instellingen voor uitnodigingen"
 
-msgid "These settings control future bulk invitation emails. Existing booking links are not revoked."
-msgstr "Deze instellingen bepalen wie toekomstige groepsuitnodigingen ontvangt. Bestaande boekingslinks worden niet ingetrokken."
+msgid "Members with disabled invitations receive no invitation emails and their booking links do not work until invitations are enabled again."
+msgstr "Leden met uitgeschakelde uitnodigingen ontvangen geen uitnodigingsmails en hun boekingslinks werken niet totdat de uitnodigingen weer zijn ingeschakeld."
 
 msgid "Disable invitations for all members"
 msgstr "Uitnodigingen voor alle leden uitschakelen"

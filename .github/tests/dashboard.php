@@ -75,6 +75,10 @@ $wpdb = new class {
         return $sql;
     }
 
+    public function get_row($sql) {
+        return $this->db->query($sql)->fetch(PDO::FETCH_OBJ) ?: null;
+    }
+
     public function get_results($sql) {
         $this->queries[] = $sql;
         $this->last_error = count($this->queries) === $this->fail_at ? 'Simulated dashboard read failure' : '';
@@ -208,7 +212,16 @@ try {
     check(column($page, 1, 1) === ['No upcoming time slots with open places.'], 'Empty schedules need an explicit empty state.');
     check(column($page, 3, 1) === ['All members have bookings.'], 'Empty no-bookings list needs an explicit empty state.');
 
-    echo "PASS: dashboard availability, ranked hours, timezone/DST, lazy member list, escaping, capability checks, errors and empty states.\n";
+    $wpdb->db->exec('ALTER TABLE wp_sbs_members ADD COLUMN invite_token_hash TEXT');
+    $token = str_repeat('a', 64);
+    $wpdb->db->exec("INSERT INTO wp_sbs_members (id, invite_disabled, invite_token_hash) VALUES (1, 1, '" . hash('sha256', $token) . "')");
+    $find_member = new ReflectionMethod($plugin, 'find_member_by_token');
+    $find_member->setAccessible(true);
+    check($find_member->invoke($plugin, $token) === null, 'A booking link must not work while invitations are disabled.');
+    $wpdb->db->exec('UPDATE wp_sbs_members SET invite_disabled = 0');
+    check($find_member->invoke($plugin, $token) !== null, 'The same booking link must work once invitations are enabled.');
+
+    echo "PASS: dashboard availability, ranked hours, timezone/DST, lazy member list, escaping, capability checks, errors, empty states and disabled booking links.\n";
 } finally {
     unlink($log);
 }
