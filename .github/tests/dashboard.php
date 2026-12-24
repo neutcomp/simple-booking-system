@@ -37,7 +37,8 @@ function wp_json_encode($value) { return json_encode($value); }
 function submit_button($label, $type, $name, $wrap) { echo '<button type="submit">' . esc_html($label) . '</button>'; }
 function current_user_can($capability) { return $GLOBALS['allowed'] && $capability === 'manage_simple_bookings'; }
 function wp_die($message) { throw new RuntimeException($message); }
-function get_option($key) { return $key === 'date_format' ? 'Y-m-d' : 'H:i'; }
+$options = ['date_format' => 'Y-m-d', 'time_format' => 'H:i'];
+function get_option($key) { return $GLOBALS['options'][$key] ?? false; }
 function current_time($format, $gmt = false) {
     return $GLOBALS['now']->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
 }
@@ -46,6 +47,7 @@ function wp_date($format, $timestamp) {
 }
 function esc_attr_e($message, $domain) { echo esc_attr($message); }
 function absint($value) { return abs((int) $value); }
+function sanitize_text_field($value) { return trim(strip_tags((string) $value)); }
 function number_format_i18n($number, $decimals) { return number_format($number, $decimals, ',', '.'); }
 function check($condition, $message): void {
     if (!$condition) {
@@ -246,6 +248,26 @@ try {
     check($find_member->invoke($plugin, $token) === null, 'A booking link must not work while invitations are disabled.');
     $wpdb->db->exec('UPDATE wp_sbs_members SET invite_disabled = 0');
     check($find_member->invoke($plugin, $token) !== null, 'The same booking link must work once invitations are enabled.');
+
+    $wpdb->db->sqliteCreateFunction('UTC_TIMESTAMP', function () { return current_time('mysql', true); }, 0);
+    $wpdb->db->exec('ALTER TABLE wp_sbs_members ADD COLUMN invite_token_encrypted TEXT');
+    $wpdb->db->exec("INSERT INTO wp_sbs_slots VALUES
+        (1, '2030-04-10 10:00:00', '2030-04-10 11:00:00', 1), (2, '2030-05-10 10:00:00', '2030-05-10 11:00:00', 1)");
+    $wpdb->db->exec("INSERT INTO wp_sbs_seasons VALUES (3, 'May season', '2030-05-01', '2030-05-31')");
+    $bookable = new ReflectionMethod($plugin, 'is_bookable_in_active_season');
+    $bookable->setAccessible(true);
+    $member_page = function () use ($plugin, $token) {
+        $_GET = ['invite' => $token];
+        return $plugin->booking_calendar_shortcode();
+    };
+
+    $html = $member_page();
+    check(substr_count($html, '<article') === 2 && $bookable->invoke($plugin, '2030-04-10 10:00:00'), 'Without an active season every upcoming slot is bookable.');
+    $options['sbs_active_season'] = 3;
+    $html = $member_page();
+    check(substr_count($html, '<article') === 1 && strpos($html, 'May season') !== false, 'Members must only see the active season.');
+    check(!$bookable->invoke($plugin, '2030-04-10 10:00:00') && $bookable->invoke($plugin, '2030-05-10 10:00:00'), 'Booking must be limited to the active season.');
+    check(schedule()->query('//div[@class="sbs-admin-month"]')->length === 1, 'The schedule must open on the active season.');
 
     echo "PASS: dashboard availability, ranked hours, timezone/DST, lazy member list, escaping, capability checks, errors, empty states and disabled booking links.\n";
 } finally {

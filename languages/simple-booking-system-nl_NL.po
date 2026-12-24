@@ -294,6 +294,27 @@ msgstr "Seizoen opgeslagen."
 msgid "Season removed."
 msgstr "Seizoen verwijderd."
 
+msgid "Season set as active."
+msgstr "Seizoen op actief gezet."
+
+msgid "Season deactivated."
+msgstr "Seizoen gedeactiveerd."
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Active"
+msgstr "Actief"
+
+msgid "Set active"
+msgstr "Actief maken"
+
+msgid "Deactivate"
+msgstr "Deactiveren"
+
+msgid "Members can only see and book time slots in the active season. Without an active season, they see all upcoming time slots."
+msgstr "Leden kunnen alleen tijdsloten in het actieve seizoen zien en boeken. Zonder actief seizoen zien ze alle aankomende tijdsloten."
+
 msgid "Enter a title and valid dates. The end date cannot be before the start date and a season can last at most two years."
 msgstr "Voer een titel en geldige datums in. De einddatum mag niet vóór de begindatum liggen en een seizoen duurt maximaal twee jaar."
 

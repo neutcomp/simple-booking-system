@@ -55,6 +55,8 @@ final class Simple_Booking_System
         add_action('admin_post_sbs_bulk_member_invites', [$this, 'bulk_member_invites']);
         add_action('admin_post_sbs_save_season', [$this, 'save_season']);
         add_action('admin_post_sbs_delete_season', [$this, 'delete_season']);
+        add_action('admin_post_sbs_activate_season', [$this, 'activate_season']);
+        add_action('admin_post_sbs_deactivate_season', [$this, 'deactivate_season']);
         add_action('admin_post_sbs_add_slot', [$this, 'add_slot']);
         add_action('admin_post_sbs_import_slots_csv', [$this, 'import_slots_csv']);
         add_action('admin_post_sbs_admin_book', [$this, 'admin_book_slot']);
@@ -598,6 +600,42 @@ final class Simple_Booking_System
         return (array) $wpdb->get_results("SELECT id, title, start_date, end_date FROM {$this->seasons_table} ORDER BY start_date DESC, title ASC");
     }
 
+    // A single stored id guarantees that at most one season is active.
+    private function get_active_season(): ?object
+    {
+        $active_id = (int) get_option('sbs_active_season');
+        if ($active_id) {
+            foreach ($this->get_seasons() as $season) {
+                if ((int) $season->id === $active_id) {
+                    return $season;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Returns the season's UTC start (inclusive) and end (exclusive). */
+    private function season_utc_range(object $season): array
+    {
+        $utc = new DateTimeZone('UTC');
+        $start = DateTimeImmutable::createFromFormat('!Y-m-d', $season->start_date, wp_timezone());
+        $end = DateTimeImmutable::createFromFormat('!Y-m-d', $season->end_date, wp_timezone())->modify('+1 day');
+        return [
+            $start->setTimezone($utc)->format('Y-m-d H:i:s'),
+            $end->setTimezone($utc)->format('Y-m-d H:i:s'),
+        ];
+    }
+
+    private function is_bookable_in_active_season(string $utc_start): bool
+    {
+        $season = $this->get_active_season();
+        if ($season === null) {
+            return true;
+        }
+        [$from, $until] = $this->season_utc_range($season);
+        return $utc_start >= $from && $utc_start < $until;
+    }
+
     private function format_date(string $date): string
     {
         return wp_date(get_option('date_format'), DateTimeImmutable::createFromFormat('!Y-m-d', $date, wp_timezone())->getTimestamp());
@@ -607,10 +645,12 @@ final class Simple_Booking_System
     {
         $this->require_capability();
         $seasons = $this->get_seasons();
+        $active_id = (int) get_option('sbs_active_season');
         ?>
         <div class="wrap sbs-admin">
             <h1><?php esc_html_e('Seasons', 'simple-booking-system'); ?></h1>
             <?php $this->render_notice(); ?>
+            <p><?php esc_html_e('Members can only see and book time slots in the active season. Without an active season, they see all upcoming time slots.', 'simple-booking-system'); ?></p>
             <section class="sbs-panel">
                 <h2><?php esc_html_e('Add a season', 'simple-booking-system'); ?></h2>
                 <form class="sbs-inline-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
@@ -624,10 +664,10 @@ final class Simple_Booking_System
             </section>
             <h2><?php esc_html_e('Season list', 'simple-booking-system'); ?></h2>
             <table class="widefat striped">
-                <thead><tr><th scope="col"><?php esc_html_e('Title', 'simple-booking-system'); ?></th><th scope="col"><?php esc_html_e('Start date', 'simple-booking-system'); ?></th><th scope="col"><?php esc_html_e('End date', 'simple-booking-system'); ?></th><th scope="col"><?php esc_html_e('Actions', 'simple-booking-system'); ?></th></tr></thead>
+                <thead><tr><th scope="col"><?php esc_html_e('Title', 'simple-booking-system'); ?></th><th scope="col"><?php esc_html_e('Start date', 'simple-booking-system'); ?></th>                <th scope="col"><?php esc_html_e('End date', 'simple-booking-system'); ?></th><th scope="col"><?php esc_html_e('Status', 'simple-booking-system'); ?></th><th scope="col"><?php esc_html_e('Actions', 'simple-booking-system'); ?></th></tr></thead>
                 <tbody>
                 <?php if (!$seasons) : ?>
-                    <tr><td colspan="4"><?php esc_html_e('No seasons yet.', 'simple-booking-system'); ?></td></tr>
+                                    <tr><td colspan="5"><?php esc_html_e('No seasons yet.', 'simple-booking-system'); ?></td></tr>
                 <?php else : foreach ($seasons as $season) :
                     $form_id = 'sbs-season-' . (int) $season->id;
                     ?>
@@ -635,6 +675,14 @@ final class Simple_Booking_System
                         <td><input form="<?php echo esc_attr($form_id); ?>" required type="text" name="title" maxlength="190" value="<?php echo esc_attr($season->title); ?>" aria-label="<?php esc_attr_e('Title', 'simple-booking-system'); ?>"></td>
                         <td><input form="<?php echo esc_attr($form_id); ?>" required type="date" name="start_date" value="<?php echo esc_attr($season->start_date); ?>" aria-label="<?php esc_attr_e('Start date', 'simple-booking-system'); ?>"></td>
                         <td><input form="<?php echo esc_attr($form_id); ?>" required type="date" name="end_date" value="<?php echo esc_attr($season->end_date); ?>" aria-label="<?php esc_attr_e('End date', 'simple-booking-system'); ?>"></td>
+                                                <td>
+                                                    <?php if ((int) $season->id === $active_id) : ?>
+                                                        <span class="sbs-status sbs-available"><?php esc_html_e('Active', 'simple-booking-system'); ?></span>
+                                                        <?php $this->admin_action_form('sbs_deactivate_season', (int) $season->id, __('Deactivate', 'simple-booking-system')); ?>
+                                                    <?php else : ?>
+                                                        <?php $this->admin_action_form('sbs_activate_season', (int) $season->id, __('Set active', 'simple-booking-system')); ?>
+                                                    <?php endif; ?>
+                                                </td>
                         <td class="sbs-actions">
                             <form id="<?php echo esc_attr($form_id); ?>" class="sbs-action-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                                 <input type="hidden" name="action" value="sbs_save_season">
@@ -683,7 +731,30 @@ final class Simple_Booking_System
         $id = $this->verify_admin_action('sbs_delete_season');
         global $wpdb;
         $deleted = $wpdb->delete($this->seasons_table, ['id' => $id], ['%d']);
+        if ($deleted && (int) get_option('sbs_active_season') === $id) {
+            delete_option('sbs_active_season');
+        }
         $this->redirect_admin('sbs-seasons', $deleted ? 'season_removed' : 'action_failed');
+    }
+
+    public function activate_season(): void
+    {
+        $id = $this->verify_admin_action('sbs_activate_season');
+        global $wpdb;
+        if (!$wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->seasons_table} WHERE id = %d", $id))) {
+            $this->redirect_admin('sbs-seasons', 'action_failed');
+        }
+        update_option('sbs_active_season', $id);
+        $this->redirect_admin('sbs-seasons', 'season_activated');
+    }
+
+    public function deactivate_season(): void
+    {
+        $id = $this->verify_admin_action('sbs_deactivate_season');
+        if ((int) get_option('sbs_active_season') === $id) {
+            delete_option('sbs_active_season');
+        }
+        $this->redirect_admin('sbs-seasons', 'season_deactivated');
     }
 
     private function parse_season(string $title, string $start_date, string $end_date): ?array
@@ -710,7 +781,8 @@ final class Simple_Booking_System
         $this->require_capability();
         global $wpdb;
         $seasons = $this->get_seasons();
-        $season_id = absint($_GET['sbs_season'] ?? 0);
+        $active_id = (int) get_option('sbs_active_season');
+        $season_id = absint($_GET['sbs_season'] ?? $active_id);
         $season = null;
         foreach ($seasons as $candidate) {
             if ((int) $candidate->id === $season_id) {
@@ -724,7 +796,7 @@ final class Simple_Booking_System
         if ($season !== null) {
             $first_day = DateTimeImmutable::createFromFormat('!Y-m-d', $season->start_date, wp_timezone());
             $last_day = DateTimeImmutable::createFromFormat('!Y-m-d', $season->end_date, wp_timezone());
-            $utc = new DateTimeZone('UTC');
+            [$from, $until] = $this->season_utc_range($season);
             $rows = $wpdb->get_results($wpdb->prepare(
                 "SELECT s.id AS slot_id, s.starts_at, s.ends_at, s.people_needed,
                     b.id AS booking_id, b.seat_number, b.member_id, m.first_name, m.last_name, m.email
@@ -733,8 +805,8 @@ final class Simple_Booking_System
                 LEFT JOIN {$this->members_table} m ON m.id = b.member_id
                 WHERE s.starts_at >= %s AND s.starts_at < %s
                 ORDER BY s.starts_at ASC",
-                $first_day->setTimezone($utc)->format('Y-m-d H:i:s'),
-                $last_day->modify('+1 day')->setTimezone($utc)->format('Y-m-d H:i:s')
+                $from,
+                $until
             ));
             for ($month = $first_day->modify('first day of this month'); $month <= $last_day; $month = $month->modify('+1 month')) {
                 $calendar[$month->format('Y-m')] = ['label' => wp_date('F Y', $month->getTimestamp()), 'days' => []];
@@ -793,7 +865,7 @@ final class Simple_Booking_System
                         <select required name="sbs_season">
                             <option value=""><?php esc_html_e('Select a season', 'simple-booking-system'); ?></option>
                             <?php foreach ($seasons as $option) : ?>
-                                <option value="<?php echo esc_attr($option->id); ?>"<?php echo $season !== null && $season->id === $option->id ? ' selected' : ''; ?>><?php echo esc_html($option->title . ' (' . $this->format_date($option->start_date) . ' – ' . $this->format_date($option->end_date) . ')'); ?></option>
+                                <option value="<?php echo esc_attr($option->id); ?>"<?php echo $season !== null && $season->id === $option->id ? ' selected' : ''; ?>><?php echo esc_html($option->title . ' (' . $this->format_date($option->start_date) . ' – ' . $this->format_date($option->end_date) . ')' . ((int) $option->id === $active_id ? ' — ' . __('Active', 'simple-booking-system') : '')); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </label>
@@ -1472,7 +1544,7 @@ final class Simple_Booking_System
 
         global $wpdb;
         $slot = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$this->slots_table} WHERE id = %d", $slot_id));
-        if (!$slot || $seat_number > (int) $slot->people_needed || strtotime($slot->starts_at . ' UTC') <= time()) {
+        if (!$slot || $seat_number > (int) $slot->people_needed || strtotime($slot->starts_at . ' UTC') <= time() || !$this->is_bookable_in_active_season($slot->starts_at)) {
             $this->redirect_invite($token, 'slot_unavailable');
         }
 
@@ -1503,11 +1575,17 @@ final class Simple_Booking_System
             return '<div class="sbs-message sbs-error">' . esc_html__('This booking link is invalid. Please use the personal link in your invitation email.', 'simple-booking-system') . '</div>';
         }
         global $wpdb;
+        $season = $this->get_active_season();
+        $season_filter = '';
+        if ($season !== null) {
+            [$from, $until] = $this->season_utc_range($season);
+            $season_filter = $wpdb->prepare('AND s.starts_at >= %s AND s.starts_at < %s', $from, $until);
+        }
         $rows = $wpdb->get_results(
             "SELECT s.id AS slot_id, s.starts_at, s.ends_at, s.people_needed, b.seat_number, b.member_id
             FROM {$this->slots_table} s
             LEFT JOIN {$this->bookings_table} b ON b.slot_id = s.id
-            WHERE s.starts_at >= UTC_TIMESTAMP()
+            WHERE s.starts_at >= UTC_TIMESTAMP() {$season_filter}
             ORDER BY s.starts_at ASC"
         );
         $months = [];
@@ -1531,6 +1609,9 @@ final class Simple_Booking_System
         <div class="sbs-calendar">
             <?php $this->render_frontend_notice(); ?>
             <h2><?php echo esc_html(sprintf(__('Welcome, %s', 'simple-booking-system'), $member->first_name)); ?></h2>
+                        <?php if ($season !== null) : ?>
+                            <p class="sbs-season"><strong><?php echo esc_html($season->title); ?></strong> (<?php echo esc_html($this->format_date($season->start_date) . ' – ' . $this->format_date($season->end_date)); ?>)</p>
+                        <?php endif; ?>
             <p><?php esc_html_e('Choose one or more available places. Each place can only be booked once.', 'simple-booking-system'); ?></p>
             <?php if (!$months) : ?>
                 <p class="sbs-message"><?php esc_html_e('There are no upcoming time slots available right now.', 'simple-booking-system'); ?></p>
@@ -1789,6 +1870,8 @@ final class Simple_Booking_System
             'email_needs_invite' => __('The subject and message are required, and the message must include [invite-link].', 'simple-booking-system'),
             'season_saved' => __('Season saved.', 'simple-booking-system'),
             'season_removed' => __('Season removed.', 'simple-booking-system'),
+            'season_activated' => __('Season set as active.', 'simple-booking-system'),
+            'season_deactivated' => __('Season deactivated.', 'simple-booking-system'),
             'invalid_season' => __('Enter a title and valid dates. The end date cannot be before the start date and a season can last at most two years.', 'simple-booking-system'),
         ];
         if ($notice === 'csv_imported') {
