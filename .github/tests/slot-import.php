@@ -52,6 +52,10 @@ $wpdb->slots = [];
 $result = import("2030-12-01,13:00,14:30,3\n");
 check($result === ['count' => 1, 'existing' => 0, 'invalid' => 0, 'failed' => 0], 'A comma file without header must import its first row.');
 
+$wpdb->slots = [];
+$result = import("2020-01-01,09:00,10:00,1\n");
+check($result === ['count' => 0, 'existing' => 0, 'invalid' => 1, 'failed' => 0] && $wpdb->slots === [], 'Past slots must not be created.');
+
 check(import('') === null, 'An empty file must be reported as empty.');
 check(import("date,start,end,people\n") === ['count' => 0, 'existing' => 0, 'invalid' => 0, 'failed' => 0], 'A header-only file must add nothing.');
 

@@ -352,8 +352,8 @@ msgstr "Volgende maand"
 msgid "Book this time"
 msgstr "Boek dit tijdslot"
 
-msgid "No bookings yet."
-msgstr "Er zijn nog geen boekingen."
+msgid "No upcoming bookings."
+msgstr "Er zijn geen aankomende boekingen."
 
 msgid "Your booking is confirmed. A confirmation email has been sent."
 msgstr "Uw boeking is bevestigd. Er is een bevestigingsmail verzonden."
@@ -454,8 +454,8 @@ msgstr "Boeking geannuleerd, maar de annuleringsmail kon niet worden verzonden."
 msgid "Time slot removed. Cancellation emails: %1$d sent, %2$d failed."
 msgstr "Tijdslot verwijderd. Annuleringsmails: %1$d verzonden, %2$d mislukt."
 
-msgid "Enter a valid start and end time, and choose between 1 and 100 people. The end must be after the start."
-msgstr "Vul een geldige begin- en eindtijd in en kies tussen 1 en 100 personen. De eindtijd moet na de begintijd liggen."
+msgid "Enter a valid start and end time, and choose between 1 and 100 people. The start must be in the future and the end after the start."
+msgstr "Vul een geldige begin- en eindtijd in en kies tussen 1 en 100 personen. De begintijd moet in de toekomst liggen en de eindtijd na de begintijd."
 
 msgid "The requested change could not be completed."
 msgstr "De wijziging kon niet worden uitgevoerd."
@@ -487,8 +487,8 @@ msgid "Use columns date, start time, end time, number of people, for example 203
 msgstr "Gebruik de kolommen datum, begintijd, eindtijd, aantal personen, bijvoorbeeld 2030-05-01,09:00,12:00,2. Datums mogen ook als dag-maand-jaar worden geschreven. Een kopregel die met \"datum\" of \"date\" begint is optioneel."
 
 #, php-format
-msgid "CSV import complete: %1$d time slots added, %2$d already existed, %3$d invalid rows, %4$d could not be saved."
-msgstr "CSV-import voltooid: %1$d tijdsloten toegevoegd, %2$d bestonden al, %3$d ongeldige regels, %4$d konden niet worden opgeslagen."
+msgid "CSV import complete: %1$d time slots added, %2$d already existed, %3$d invalid or past rows, %4$d could not be saved."
+msgstr "CSV-import voltooid: %1$d tijdsloten toegevoegd, %2$d bestonden al, %3$d ongeldige of verlopen regels, %4$d konden niet worden opgeslagen."
 
 #, php-format
 msgid "Booking reminder: %s"

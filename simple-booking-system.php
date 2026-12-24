@@ -621,7 +621,7 @@ final class Simple_Booking_System
                 <form class="sbs-inline-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <input type="hidden" name="action" value="sbs_add_slot">
                     <?php wp_nonce_field('sbs_add_slot'); ?>
-                    <label><?php esc_html_e('Date', 'simple-booking-system'); ?> <input required type="date" name="slot_date"></label>
+                    <label><?php esc_html_e('Date', 'simple-booking-system'); ?> <input required type="date" name="slot_date" min="<?php echo esc_attr(wp_date('Y-m-d', time())); ?>"></label>
                     <label><?php esc_html_e('Start time', 'simple-booking-system'); ?> <input required type="time" name="start_time" step="60"></label>
                     <label><?php esc_html_e('End time', 'simple-booking-system'); ?> <input required type="time" name="end_time" step="60"></label>
                     <label><?php esc_html_e('People needed', 'simple-booking-system'); ?> <input required type="number" name="people_needed" min="1" max="100" step="1" value="1"></label>
@@ -667,6 +667,9 @@ final class Simple_Booking_System
                                 $form_id = 'sbs-add-slot-' . str_replace('-', '', $date);
                                 ?>
                                 <div class="sbs-calendar-day">
+                                    <?php if ($date < wp_date('Y-m-d', time())) : ?>
+                                        <strong><?php echo esc_html((string) $day_number); ?></strong>
+                                    <?php else : ?>
                                     <button
                                         type="button"
                                         class="sbs-date-add-toggle"
@@ -683,6 +686,7 @@ final class Simple_Booking_System
                                         <label><?php esc_html_e('People needed', 'simple-booking-system'); ?><input required type="number" name="people_needed" min="1" max="100" step="1" value="1"></label>
                                         <button type="submit" class="button button-primary"><?php esc_html_e('Add slot', 'simple-booking-system'); ?></button>
                                     </form>
+                                    <?php endif; ?>
                                     <?php foreach ($month['days'][$date] ?? [] as $slot_data) :
                                         $slot = $slot_data['slot'];
                                         $bookings = $slot_data['bookings'];
@@ -1052,6 +1056,7 @@ final class Simple_Booking_System
             || $start->format('Y-m-d H:i') !== $start_value
             || $end->format('Y-m-d H:i') !== $end_value
             || $end <= $start
+            || $start->getTimestamp() <= time()
             || $people_needed === false
         ) {
             return null;
@@ -1412,13 +1417,16 @@ final class Simple_Booking_System
     public function booked_dates_shortcode(): string
     {
         global $wpdb;
-        $rows = $wpdb->get_results(
+        $today = current_datetime()->setTime(0, 0)->setTimezone(new DateTimeZone('UTC'));
+        $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT s.starts_at, s.ends_at, m.id AS member_id, m.first_name, m.last_name
             FROM {$this->bookings_table} b
             INNER JOIN {$this->slots_table} s ON s.id = b.slot_id
             INNER JOIN {$this->members_table} m ON m.id = b.member_id
-            ORDER BY s.starts_at ASC"
-        );
+            WHERE s.starts_at >= %s
+            ORDER BY s.starts_at ASC",
+            $today->format('Y-m-d H:i:s')
+        ));
 
         $first_names = [];
         $members = $wpdb->get_results("SELECT first_name FROM {$this->members_table}");
@@ -1429,7 +1437,7 @@ final class Simple_Booking_System
 
         ob_start();
         if (!$rows) {
-            echo '<p class="sbs-booked-dates-empty">' . esc_html__('No bookings yet.', 'simple-booking-system') . '</p>';
+            echo '<p class="sbs-booked-dates-empty">' . esc_html__('No upcoming bookings.', 'simple-booking-system') . '</p>';
         } else {
             echo '<ul class="sbs-booked-dates">';
             foreach ($rows as $row) {
@@ -1612,7 +1620,7 @@ final class Simple_Booking_System
             'slot_capacity_updated' => __('The number of places for this time slot has been updated.', 'simple-booking-system'),
             'capacity_too_low' => __('Capacity cannot be lower than the highest already-booked place.', 'simple-booking-system'),
             'invalid_capacity' => __('Enter a whole number of people between 1 and 100.', 'simple-booking-system'),
-            'invalid_datetime' => __('Enter a valid start and end time, and choose between 1 and 100 people. The end must be after the start.', 'simple-booking-system'),
+            'invalid_datetime' => __('Enter a valid start and end time, and choose between 1 and 100 people. The start must be in the future and the end after the start.', 'simple-booking-system'),
             'action_failed' => __('The requested change could not be completed.', 'simple-booking-system'),
             'email_needs_invite' => __('The subject and message are required, and the message must include [invite-link].', 'simple-booking-system'),
         ];
@@ -1624,7 +1632,7 @@ final class Simple_Booking_System
             );
         } elseif ($notice === 'slots_imported') {
             $message = sprintf(
-                __('CSV import complete: %1$d time slots added, %2$d already existed, %3$d invalid rows, %4$d could not be saved.', 'simple-booking-system'),
+                __('CSV import complete: %1$d time slots added, %2$d already existed, %3$d invalid or past rows, %4$d could not be saved.', 'simple-booking-system'),
                 absint($_GET['count'] ?? 0),
                 absint($_GET['existing'] ?? 0),
                 absint($_GET['invalid'] ?? 0),
