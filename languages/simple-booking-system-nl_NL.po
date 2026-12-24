@@ -16,6 +16,61 @@ msgstr "Ledenreservering"
 msgid "Bookings"
 msgstr "Boekingen"
 
+msgid "Dashboard"
+msgstr "Dashboard"
+
+msgid "Booking dashboard"
+msgstr "Boekingsoverzicht"
+
+msgid "The dashboard could not be loaded. Please try again."
+msgstr "Het dashboard kon niet worden geladen. Probeer het opnieuw."
+
+msgid "Manage schedule"
+msgstr "Planning beheren"
+
+msgid "Open bookings"
+msgstr "Open boekingen"
+
+msgid "Upcoming time slots with unfilled places, shown in the site timezone."
+msgstr "Toekomstige tijdsloten met vrije plaatsen, weergegeven in de tijdzone van de website."
+
+msgid "Date and time"
+msgstr "Datum en tijd"
+
+msgid "Open places"
+msgstr "Vrije plaatsen"
+
+msgid "No upcoming time slots with open places."
+msgstr "Geen toekomstige tijdsloten met vrije plaatsen."
+
+#, php-format
+msgid "%1$d of %2$d"
+msgstr "%1$d van %2$d"
+
+msgid "Members by booked hours"
+msgstr "Leden op geboekte uren"
+
+msgid "All past and future bookings, highest total first. Cancelled bookings are excluded."
+msgstr "Alle eerdere en toekomstige boekingen, hoogste totaal eerst. Geannuleerde boekingen tellen niet mee."
+
+msgid "Booked hours"
+msgstr "Geboekte uren"
+
+msgid "No members have bookings yet."
+msgstr "Er zijn nog geen leden met boekingen."
+
+msgid "Members without bookings"
+msgstr "Leden zonder boekingen"
+
+msgid "Show members without bookings"
+msgstr "Leden zonder boekingen tonen"
+
+msgid "Hide members without bookings"
+msgstr "Leden zonder boekingen verbergen"
+
+msgid "All members have bookings."
+msgstr "Alle leden hebben boekingen."
+
 msgid "Members"
 msgstr "Leden"
 

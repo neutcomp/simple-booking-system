@@ -14,6 +14,14 @@ The plugin interface and default email text are translated into Dutch for WordPr
 
 Each member receives a stable, individual invitation link. The token is stored as a hash for validation and encrypted for re-sending; changing the WordPress authentication salts will prevent the plugin from decrypting existing tokens for future mail-outs. Previously issued links continue to validate unless the member record is removed. Serve the site over HTTPS because an invitation URL is a private bearer link.
 
+## Admin dashboard
+
+Open **Bookings → Dashboard** to view:
+
+- **Open bookings:** future time slots with at least one unfilled place, ordered by start time. Each row shows the date/time in the WordPress site timezone and the number of open places out of the slot's capacity.
+- **Members by booked hours:** members with bookings, ranked by total duration from highest to lowest (displayed to two decimal places). Totals include all past and future bookings and each booked place counts toward its member's hours. Cancelled bookings and deleted slots do not count.
+- **Members without bookings:** click **Show members without bookings** to load the alphabetical list, including members whose invitations are disabled. The list is not loaded or displayed by default; use **Hide members without bookings** to close it again.
+
 ## Shortcodes
 
 - `[sbs_booking_calendar]` — invitation-only calendar. The activation-created page uses this shortcode; booking requires a valid `?invite=` link.
@@ -37,3 +45,4 @@ The cron event is created on activation, restored automatically if missing, and 
 
 Run `php .github/tests/reminders.php` with PHP 7.4 or newer and PDO SQLite enabled. This exercises reminder queries and state changes against an in-memory database with stubbed WordPress mail and cron APIs; it does not send real email.
 
+Run `php .github/tests/dashboard.php` with PDO SQLite and DOM enabled to check dashboard queries and rendering, including availability, ranked hours, on-demand member lists, permissions, and error states. The test substitutes SQLite's equivalent for MySQL's elapsed-seconds function.

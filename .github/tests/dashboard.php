@@ -1,0 +1,177 @@
+<?php
+
+// Standalone dashboard integration tests: php .github/tests/dashboard.php
+define('ABSPATH', __DIR__ . '/');
+
+$actions = [];
+$menus = [];
+$allowed = true;
+$now = new DateTimeImmutable('2030-03-30 10:00:00', new DateTimeZone('Europe/Amsterdam'));
+
+function add_action($hook, $callback) { $GLOBALS['actions'][$hook][] = $callback; }
+function add_filter($hook, $callback) {}
+function add_shortcode($tag, $callback) {}
+function register_activation_hook($file, $callback) {}
+function register_deactivation_hook($file, $callback) {}
+function add_menu_page(...$args) {}
+function add_submenu_page(...$args) { $GLOBALS['menus'][$args[4]] = $args; }
+function __($message, $domain) { return $message; }
+function esc_html($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); }
+function esc_html__($message, $domain) { return esc_html($message); }
+function esc_html_e($message, $domain) { echo esc_html($message); }
+function esc_url($url) { return esc_html($url); }
+function admin_url($path) { return 'https://example.test/wp-admin/' . $path; }
+function add_query_arg($key, $value, $url) { return $url . '&' . rawurlencode($key) . '=' . rawurlencode($value); }
+function current_user_can($capability) { return $GLOBALS['allowed'] && $capability === 'manage_simple_bookings'; }
+function wp_die($message) { throw new RuntimeException($message); }
+function get_option($key) { return $key === 'date_format' ? 'Y-m-d' : 'H:i'; }
+function current_time($format, $gmt = false) {
+    return $GLOBALS['now']->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+}
+function wp_date($format, $timestamp) {
+    return (new DateTimeImmutable('@' . $timestamp))->setTimezone($GLOBALS['now']->getTimezone())->format($format);
+}
+function number_format_i18n($number, $decimals) { return number_format($number, $decimals, ',', '.'); }
+function check($condition, $message): void {
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+
+$wpdb = new class {
+    public string $prefix = 'wp_';
+    public string $last_error = '';
+    public PDO $db;
+    public array $queries = [];
+    public int $fail_at = 0;
+
+    public function __construct() {
+        $this->db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $this->db->sqliteCreateFunction('sbs_timestampdiff', function ($start, $end) {
+            return strtotime($end . ' UTC') - strtotime($start . ' UTC');
+        }, 2);
+        $this->db->exec('CREATE TABLE wp_sbs_members (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT, invite_disabled INTEGER)');
+        $this->db->exec('CREATE TABLE wp_sbs_slots (id INTEGER PRIMARY KEY, starts_at TEXT, ends_at TEXT, people_needed INTEGER)');
+        $this->db->exec('CREATE TABLE wp_sbs_bookings (id INTEGER PRIMARY KEY, slot_id INTEGER, member_id INTEGER, seat_number INTEGER)');
+    }
+
+    public function prepare($sql, ...$args): string {
+        foreach ($args as $arg) {
+            $sql = preg_replace_callback('/%s/', function () use ($arg) { return $this->db->quote($arg); }, $sql, 1);
+        }
+        return $sql;
+    }
+
+    public function get_results($sql) {
+        $this->queries[] = $sql;
+        $this->last_error = count($this->queries) === $this->fail_at ? 'Simulated dashboard read failure' : '';
+        if ($this->last_error !== '') {
+            return null;
+        }
+        // SQLite equivalent of MySQL's elapsed-seconds function; joins and aggregation run unchanged.
+        $sql = str_replace('TIMESTAMPDIFF(SECOND, ', 'sbs_timestampdiff(', $sql);
+        return $this->db->query($sql)->fetchAll(PDO::FETCH_OBJ);
+    }
+};
+
+require dirname(__DIR__, 2) . '/simple-booking-system.php';
+$plugin = $actions['admin_menu'][0][0];
+$log = tempnam(sys_get_temp_dir(), 'sbs-dashboard-');
+ini_set('error_log', $log);
+
+function dashboard(array $parameters = []): DOMXPath {
+    global $plugin, $wpdb;
+    $_GET = $parameters;
+    $wpdb->queries = [];
+    ob_start();
+    try {
+        $plugin->render_dashboard_page();
+        $html = ob_get_contents();
+    } finally {
+        ob_end_clean();
+    }
+    $document = new DOMDocument();
+    // DOMDocument's HTML4 parser does not recognize HTML5 section elements.
+    $html = str_replace(['<section ', '</section>'], ['<div ', '</div>'], $html);
+    $document->loadHTML('<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body>' . $html . '</body></html>');
+    return new DOMXPath($document);
+}
+
+function column(DOMXPath $page, int $table, int $column): array {
+    $values = [];
+    foreach ($page->query('(//table)[' . $table . ']/tbody/tr/td[' . $column . ']') as $cell) {
+        $values[] = trim($cell->textContent);
+    }
+    return $values;
+}
+
+try {
+    $plugin->register_admin_menu();
+    check($menus['sbs-dashboard'][3] === 'manage_simple_bookings', 'Dashboard menu must use the existing booking capability.');
+    check($menus['simple-booking-system'][5][1] === 'render_members_page', 'Existing members route must be preserved.');
+
+    $wpdb->db->exec("INSERT INTO wp_sbs_members VALUES
+        (1, 'Alex', 'Runner', 0), (2, 'Bea', '<script>alert(1)</script>', 0),
+        (3, 'Chris', 'Nobody', 1), (4, 'Dana', 'Cancelled', 0),
+        (5, 'Erin', 'Gone', 0), (6, 'Alex', 'Runner', 0), (7, 'Zero', 'Start', 0)");
+    $wpdb->db->exec("INSERT INTO wp_sbs_slots VALUES
+        (1, '2030-03-30 12:00:00', '2030-03-30 13:30:00', 3),
+        (2, '2030-03-31 00:30:00', '2030-03-31 02:30:00', 2),
+        (3, '2030-03-30 14:00:00', '2030-03-30 14:45:00', 2),
+        (4, '2030-03-29 12:00:00', '2030-03-29 12:30:00', 2),
+        (5, '2030-03-30 09:00:00', '2030-03-30 11:00:00', 2),
+        (6, '2030-04-01 10:00:00', '2030-04-01 11:00:00', 4),
+        (7, '2030-04-02 10:00:00', '2030-04-02 11:00:00', 1)");
+    $wpdb->db->exec('INSERT INTO wp_sbs_bookings VALUES
+        (1, 1, 1, 1), (2, 1, 1, 2), (3, 4, 1, 1), (4, 2, 2, 1),
+        (5, 3, 2, 1), (6, 3, 6, 2), (7, 5, 7, 1), (8, 6, 4, 1), (9, 7, 5, 1)');
+    $wpdb->db->exec('DELETE FROM wp_sbs_bookings WHERE id = 8');
+    $wpdb->db->exec('DELETE FROM wp_sbs_slots WHERE id = 7');
+
+    $page = dashboard();
+    check(count($wpdb->queries) === 2, 'Hidden no-bookings list must not be queried.');
+    check(column($page, 1, 2) === ['1 of 3', '1 of 2', '4 of 4'], 'Open slots must be future-only, chronological, and exclude full slots.');
+    check(column($page, 1, 1) === ['2030-03-30 13:00–14:30', '2030-03-31 01:30–04:30', '2030-04-01 12:00–13:00'], 'Open slot intervals must use the site timezone, including DST.');
+    check(column($page, 2, 1) === ['Alex Runner', 'Bea <script>alert(1)</script>', 'Zero Start', 'Alex Runner'], 'Members must be ranked by duration and members sharing a name must stay separate.');
+    check(column($page, 2, 2) === ['3,50', '2,75', '2,00', '0,75'], 'Hours must include past and future bookings, fractional durations, each place, and elapsed DST time.');
+    check($page->query('//script')->length === 0, 'Member names must be HTML-escaped.');
+    check($page->query('//table')->length === 2, 'No-bookings list must not be rendered by default.');
+    $show_link = $page->query('//a[contains(@href, "sbs_show_unbooked=1")]')->item(0);
+    check($show_link !== null && strpos($show_link->getAttribute('href'), '#sbs-unbooked-members') !== false, 'Show link must load and target the no-bookings list.');
+
+    $page = dashboard(['sbs_show_unbooked' => '1']);
+    check(count($wpdb->queries) === 3, 'Expanded list must be loaded on request.');
+    check(column($page, 3, 1) === ['Chris Nobody', 'Dana Cancelled', 'Erin Gone'], 'Unbooked members must include disabled invites, cancellations and deleted slots, alphabetically.');
+    check($page->query('//a[text()="Hide members without bookings" and not(contains(@href, "sbs_show_unbooked"))]')->length === 1, 'Hide link must return to the collapsed dashboard.');
+
+    $allowed = false;
+    try {
+        dashboard(['sbs_show_unbooked' => '1']);
+        throw new LogicException('Expected permission denial.');
+    } catch (RuntimeException $error) {
+        check($error->getMessage() === 'You do not have permission to manage bookings.', 'Unexpected permission error.');
+    }
+    check($wpdb->queries === [], 'Unauthorized requests must not query dashboard data.');
+    $allowed = true;
+
+    foreach ([1, 2, 3] as $fail_at) {
+        $wpdb->fail_at = $fail_at;
+        $page = dashboard(['sbs_show_unbooked' => '1']);
+        check($page->query('//div[contains(@class, "notice-error")]')->length === 1, 'Every query error must show a failure notice.');
+        check($page->query('//table')->length === 0, 'Query errors must not show empty or partial success-shaped data.');
+    }
+    check(substr_count(file_get_contents($log), 'Simulated dashboard read failure') === 3, 'Every query failure must be logged.');
+    $wpdb->fail_at = 0;
+
+    $wpdb->db->exec('DELETE FROM wp_sbs_bookings');
+    $page = dashboard(['sbs_show_unbooked' => '1']);
+    check(column($page, 2, 1) === ['No members have bookings yet.'], 'Empty booking rankings need an explicit empty state.');
+    $wpdb->db->exec('DELETE FROM wp_sbs_slots; DELETE FROM wp_sbs_members');
+    $page = dashboard(['sbs_show_unbooked' => '1']);
+    check(column($page, 1, 1) === ['No upcoming time slots with open places.'], 'Empty schedules need an explicit empty state.');
+    check(column($page, 3, 1) === ['All members have bookings.'], 'Empty no-bookings list needs an explicit empty state.');
+
+    echo "PASS: dashboard availability, ranked hours, timezone/DST, lazy member list, escaping, capability checks, errors and empty states.\n";
+} finally {
+    unlink($log);
+}

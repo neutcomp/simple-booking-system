@@ -319,13 +319,14 @@ final class Simple_Booking_System
         );
 
         add_submenu_page('simple-booking-system', __('Members', 'simple-booking-system'), __('Members', 'simple-booking-system'), self::CAPABILITY, 'simple-booking-system', [$this, 'render_members_page']);
+        add_submenu_page('simple-booking-system', __('Dashboard', 'simple-booking-system'), __('Dashboard', 'simple-booking-system'), self::CAPABILITY, 'sbs-dashboard', [$this, 'render_dashboard_page']);
         add_submenu_page('simple-booking-system', __('Schedule', 'simple-booking-system'), __('Schedule', 'simple-booking-system'), self::CAPABILITY, 'sbs-schedule', [$this, 'render_schedule_page']);
         add_submenu_page('simple-booking-system', __('Email members', 'simple-booking-system'), __('Email members', 'simple-booking-system'), self::CAPABILITY, 'sbs-email', [$this, 'render_email_page']);
     }
 
     public function enqueue_admin_assets(string $hook): void
     {
-        if (strpos($hook, 'simple-booking-system') === false && strpos($hook, 'sbs-schedule') === false && strpos($hook, 'sbs-email') === false) {
+        if (strpos($hook, 'simple-booking-system') === false && strpos($hook, 'sbs-dashboard') === false && strpos($hook, 'sbs-schedule') === false && strpos($hook, 'sbs-email') === false) {
             return;
         }
         wp_enqueue_style('sbs-booking', plugin_dir_url(__FILE__) . 'assets/booking.css', [], filemtime(__DIR__ . '/assets/booking.css'));
@@ -356,6 +357,123 @@ final class Simple_Booking_System
             nocache_headers();
             header('Referrer-Policy: no-referrer');
         }
+    }
+
+    public function render_dashboard_page(): void
+    {
+        $this->require_capability();
+        $show_unbooked = isset($_GET['sbs_show_unbooked']) && $_GET['sbs_show_unbooked'] === '1';
+        $data = $this->get_dashboard_data($show_unbooked);
+        $dashboard_url = admin_url('admin.php?page=sbs-dashboard');
+        ?>
+        <div class="wrap sbs-admin">
+            <h1><?php esc_html_e('Booking dashboard', 'simple-booking-system'); ?></h1>
+            <?php if ($data === null) : ?>
+                <div class="notice notice-error"><p><?php esc_html_e('The dashboard could not be loaded. Please try again.', 'simple-booking-system'); ?></p></div>
+            <?php else : ?>
+                <p><a href="<?php echo esc_url(admin_url('admin.php?page=sbs-schedule')); ?>"><?php esc_html_e('Manage schedule', 'simple-booking-system'); ?></a></p>
+                <div class="sbs-admin-columns">
+                    <section class="sbs-panel">
+                        <h2><?php esc_html_e('Open bookings', 'simple-booking-system'); ?></h2>
+                        <p><?php esc_html_e('Upcoming time slots with unfilled places, shown in the site timezone.', 'simple-booking-system'); ?></p>
+                        <table class="widefat striped">
+                            <thead><tr><th scope="col"><?php esc_html_e('Date and time', 'simple-booking-system'); ?></th><th scope="col"><?php esc_html_e('Open places', 'simple-booking-system'); ?></th></tr></thead>
+                            <tbody>
+                            <?php if (!$data['open_slots']) : ?>
+                                <tr><td colspan="2"><?php esc_html_e('No upcoming time slots with open places.', 'simple-booking-system'); ?></td></tr>
+                            <?php else : foreach ($data['open_slots'] as $slot) : ?>
+                                <tr>
+                                    <td><?php echo esc_html($this->format_slot_interval($slot->starts_at, $slot->ends_at)); ?></td>
+                                    <td><?php echo esc_html(sprintf(__('%1$d of %2$d', 'simple-booking-system'), $slot->open_places, $slot->people_needed)); ?></td>
+                                </tr>
+                            <?php endforeach; endif; ?>
+                            </tbody>
+                        </table>
+                    </section>
+                    <section class="sbs-panel">
+                        <h2><?php esc_html_e('Members by booked hours', 'simple-booking-system'); ?></h2>
+                        <p><?php esc_html_e('All past and future bookings, highest total first. Cancelled bookings are excluded.', 'simple-booking-system'); ?></p>
+                        <table class="widefat striped">
+                            <thead><tr><th scope="col"><?php esc_html_e('Name', 'simple-booking-system'); ?></th><th scope="col"><?php esc_html_e('Booked hours', 'simple-booking-system'); ?></th></tr></thead>
+                            <tbody>
+                            <?php if (!$data['booked_members']) : ?>
+                                <tr><td colspan="2"><?php esc_html_e('No members have bookings yet.', 'simple-booking-system'); ?></td></tr>
+                            <?php else : foreach ($data['booked_members'] as $member) : ?>
+                                <tr>
+                                    <td><?php echo esc_html(trim($member->first_name . ' ' . $member->last_name)); ?></td>
+                                    <td><?php echo esc_html(number_format_i18n((float) $member->booked_seconds / 3600, 2)); ?></td>
+                                </tr>
+                            <?php endforeach; endif; ?>
+                            </tbody>
+                        </table>
+                    </section>
+                </div>
+                <h2 id="sbs-unbooked-members"><?php esc_html_e('Members without bookings', 'simple-booking-system'); ?></h2>
+                <?php if (!$show_unbooked) : ?>
+                    <p><a href="<?php echo esc_url(add_query_arg('sbs_show_unbooked', '1', $dashboard_url) . '#sbs-unbooked-members'); ?>"><?php esc_html_e('Show members without bookings', 'simple-booking-system'); ?></a></p>
+                <?php else : ?>
+                    <p><a href="<?php echo esc_url($dashboard_url . '#sbs-unbooked-members'); ?>"><?php esc_html_e('Hide members without bookings', 'simple-booking-system'); ?></a></p>
+                    <table class="widefat striped">
+                        <thead><tr><th scope="col"><?php esc_html_e('Name', 'simple-booking-system'); ?></th></tr></thead>
+                        <tbody>
+                        <?php if (!$data['unbooked_members']) : ?>
+                            <tr><td><?php esc_html_e('All members have bookings.', 'simple-booking-system'); ?></td></tr>
+                        <?php else : foreach ($data['unbooked_members'] as $member) : ?>
+                            <tr><td><?php echo esc_html(trim($member->first_name . ' ' . $member->last_name)); ?></td></tr>
+                        <?php endforeach; endif; ?>
+                        </tbody>
+                    </table>
+                <?php endif; ?>
+            <?php endif; ?>
+        </div>
+        <?php
+    }
+
+    private function get_dashboard_data(bool $show_unbooked): ?array
+    {
+        global $wpdb;
+
+        $queries = [
+            'open_slots' => $wpdb->prepare(
+                "SELECT s.id, s.starts_at, s.ends_at, s.people_needed,
+                    s.people_needed - COUNT(b.id) AS open_places
+                FROM {$this->slots_table} s
+                LEFT JOIN {$this->bookings_table} b ON b.slot_id = s.id
+                WHERE s.starts_at > %s
+                GROUP BY s.id, s.starts_at, s.ends_at, s.people_needed
+                HAVING COUNT(b.id) < s.people_needed
+                ORDER BY s.starts_at ASC, s.id ASC",
+                current_time('mysql', true)
+            ),
+            'booked_members' => "SELECT m.id, m.first_name, m.last_name,
+                    SUM(TIMESTAMPDIFF(SECOND, s.starts_at, s.ends_at)) AS booked_seconds
+                FROM {$this->members_table} m
+                INNER JOIN {$this->bookings_table} b ON b.member_id = m.id
+                INNER JOIN {$this->slots_table} s ON s.id = b.slot_id
+                GROUP BY m.id, m.first_name, m.last_name
+                ORDER BY booked_seconds DESC, m.first_name ASC, m.last_name ASC, m.id ASC",
+        ];
+        if ($show_unbooked) {
+            $queries['unbooked_members'] = "SELECT m.id, m.first_name, m.last_name
+                FROM {$this->members_table} m
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM {$this->bookings_table} b
+                    INNER JOIN {$this->slots_table} s ON s.id = b.slot_id
+                    WHERE b.member_id = m.id
+                )
+                ORDER BY m.first_name ASC, m.last_name ASC, m.id ASC";
+        }
+
+        $data = [];
+        foreach ($queries as $key => $query) {
+            $rows = $wpdb->get_results($query);
+            if ($rows === null || $wpdb->last_error !== '') {
+                error_log('Simple Booking System could not load dashboard ' . $key . ': ' . $wpdb->last_error);
+                return null;
+            }
+            $data[$key] = $rows;
+        }
+        return $data;
     }
 
     public function render_members_page(): void
