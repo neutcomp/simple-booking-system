@@ -452,17 +452,17 @@ final class Simple_Booking_System
 
             $existing_id = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->members_table} WHERE email = %s", $email));
             if ($existing_id) {
-                $updated = $wpdb->update($this->members_table, ['first_name' => $first_name, 'last_name' => $last_name], ['id' => $existing_id], ['%s', '%s'], ['%d']);
-                $updated !== false ? $imported++ : $skipped++;
-            } else {
-                $inserted = $wpdb->insert($this->members_table, [
-                    'first_name' => $first_name,
-                    'last_name' => $last_name,
-                    'email' => $email,
-                    'created_at' => current_time('mysql', true),
-                ], ['%s', '%s', '%s', '%s']);
-                $inserted ? $imported++ : $skipped++;
+                $skipped++;
+                continue;
             }
+
+            $inserted = $wpdb->insert($this->members_table, [
+                'first_name' => $first_name,
+                'last_name' => $last_name,
+                'email' => $email,
+                'created_at' => current_time('mysql', true),
+            ], ['%s', '%s', '%s', '%s']);
+            $inserted ? $imported++ : $skipped++;
         }
         fclose($handle);
 
@@ -869,7 +869,7 @@ final class Simple_Booking_System
         ];
         if ($notice === 'csv_imported') {
             $message = sprintf(
-                __('CSV import complete: %1$d imported or updated, %2$d skipped.', 'simple-booking-system'),
+                __('CSV import complete: %1$d imported, %2$d skipped (invalid rows or existing email addresses).', 'simple-booking-system'),
                 absint($_GET['count'] ?? 0),
                 absint($_GET['skipped'] ?? 0)
             );
