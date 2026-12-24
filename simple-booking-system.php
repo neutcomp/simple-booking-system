@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Simple Booking System
  * Description: Invite members to book exclusive time slots.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: Simple Booking System
@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
 final class Simple_Booking_System
 {
     private const CAPABILITY = 'manage_simple_bookings';
-    private const VERSION = '1.0.0';
+    private const VERSION = '1.1.0';
 
     private string $members_table;
     private string $slots_table;
@@ -31,6 +31,7 @@ final class Simple_Booking_System
         $this->bookings_table = $wpdb->prefix . 'sbs_bookings';
 
         add_action('admin_menu', [$this, 'register_admin_menu']);
+        add_action('init', [$this, 'maybe_upgrade']);
         add_action('admin_enqueue_scripts', [$this, 'enqueue_admin_assets']);
         add_action('wp_enqueue_scripts', [$this, 'enqueue_frontend_assets']);
         add_action('template_redirect', [$this, 'prevent_invite_page_caching']);
@@ -49,6 +50,63 @@ final class Simple_Booking_System
     }
 
     public static function activate(): void
+    {
+        self::create_tables();
+
+        foreach (['administrator', 'editor'] as $role_name) {
+            $role = get_role($role_name);
+            if ($role) {
+                $role->add_cap(self::CAPABILITY);
+            }
+        }
+
+        if (!get_option('sbs_invite_page_id')) {
+            $page_id = wp_insert_post([
+                'post_title' => __('Member booking', 'simple-booking-system'),
+                'post_name' => 'member-booking',
+                'post_status' => 'publish',
+                'post_type' => 'page',
+                'post_content' => '[sbs_booking_calendar]',
+            ]);
+
+            if (!is_wp_error($page_id)) {
+                update_option('sbs_invite_page_id', (int) $page_id);
+            }
+        }
+
+        if (self::migrate_slot_end_times()) {
+            update_option('sbs_version', self::VERSION);
+        }
+    }
+
+    public function maybe_upgrade(): void
+    {
+        if (get_option('sbs_version') === self::VERSION) {
+            return;
+        }
+
+        self::create_tables();
+
+        if (!self::migrate_slot_end_times()) {
+            return;
+        }
+
+        update_option('sbs_version', self::VERSION);
+    }
+
+    private static function migrate_slot_end_times(): bool
+    {
+        global $wpdb;
+        $slots = $wpdb->prefix . 'sbs_slots';
+        $migrated = $wpdb->query("UPDATE {$slots} SET ends_at = DATE_ADD(starts_at, INTERVAL 1 HOUR) WHERE ends_at IS NULL");
+        if ($migrated === false) {
+            error_log('Simple Booking System could not migrate existing slot end times: ' . $wpdb->last_error);
+            return false;
+        }
+        return true;
+    }
+
+    private static function create_tables(): void
     {
         global $wpdb;
 
@@ -76,6 +134,7 @@ final class Simple_Booking_System
         dbDelta("CREATE TABLE {$slots} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             starts_at datetime NOT NULL,
+            ends_at datetime DEFAULT NULL,
             created_at datetime NOT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY starts_at (starts_at)
@@ -90,29 +149,6 @@ final class Simple_Booking_System
             UNIQUE KEY slot_id (slot_id),
             KEY member_id (member_id)
         ) {$charset_collate};");
-
-        foreach (['administrator', 'editor'] as $role_name) {
-            $role = get_role($role_name);
-            if ($role) {
-                $role->add_cap(self::CAPABILITY);
-            }
-        }
-
-        if (!get_option('sbs_invite_page_id')) {
-            $page_id = wp_insert_post([
-                'post_title' => __('Member booking', 'simple-booking-system'),
-                'post_name' => 'member-booking',
-                'post_status' => 'publish',
-                'post_type' => 'page',
-                'post_content' => '[sbs_booking_calendar]',
-            ]);
-
-            if (!is_wp_error($page_id)) {
-                update_option('sbs_invite_page_id', (int) $page_id);
-            }
-        }
-
-        update_option('sbs_version', self::VERSION);
     }
 
     public function register_admin_menu(): void
@@ -223,7 +259,7 @@ final class Simple_Booking_System
         $this->require_capability();
         global $wpdb;
         $rows = $wpdb->get_results(
-            "SELECT s.id, s.starts_at, b.member_id, m.first_name, m.last_name, m.email
+            "SELECT s.id, s.starts_at, s.ends_at, b.member_id, m.first_name, m.last_name, m.email
             FROM {$this->slots_table} s
             LEFT JOIN {$this->bookings_table} b ON b.slot_id = s.id
             LEFT JOIN {$this->members_table} m ON m.id = b.member_id
@@ -246,7 +282,8 @@ final class Simple_Booking_System
                 <form class="sbs-inline-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <input type="hidden" name="action" value="sbs_add_slot">
                     <?php wp_nonce_field('sbs_add_slot'); ?>
-                    <label><?php esc_html_e('Date and time', 'simple-booking-system'); ?> <input required type="datetime-local" name="starts_at"></label>
+                    <label><?php esc_html_e('Start', 'simple-booking-system'); ?> <input required type="datetime-local" name="starts_at"></label>
+                    <label><?php esc_html_e('End', 'simple-booking-system'); ?> <input required type="datetime-local" name="ends_at"></label>
                     <?php submit_button(__('Add slot', 'simple-booking-system'), 'primary', 'submit', false); ?>
                 </form>
             </section>
@@ -281,7 +318,7 @@ final class Simple_Booking_System
                                     <strong><?php echo esc_html((string) $day_number); ?></strong>
                                     <?php foreach ($month['days'][$date] ?? [] as $row) : ?>
                                         <div class="sbs-calendar-event <?php echo $row->member_id ? 'is-booked' : 'is-available'; ?>">
-                                            <span><?php echo esc_html(wp_date(get_option('time_format'), strtotime($row->starts_at . ' UTC'))); ?></span>
+                                            <span><?php echo esc_html($this->format_time_interval($row->starts_at, $row->ends_at)); ?></span>
                                             <?php if ($row->member_id) : ?>
                                                 <span><?php echo esc_html(trim($row->first_name . ' ' . $row->last_name)); ?></span>
                                                 <span class="sbs-calendar-email"><?php echo esc_html($row->email); ?></span>
@@ -449,17 +486,26 @@ final class Simple_Booking_System
     public function add_slot(): void
     {
         $this->verify_admin_action('sbs_add_slot');
-        $local_value = sanitize_text_field(wp_unslash($_POST['starts_at'] ?? ''));
-        $local = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $local_value, wp_timezone());
-        if (!$local || $local->format('Y-m-d\TH:i') !== $local_value) {
+        $start_value = sanitize_text_field(wp_unslash($_POST['starts_at'] ?? ''));
+        $end_value = sanitize_text_field(wp_unslash($_POST['ends_at'] ?? ''));
+        $start = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $start_value, wp_timezone());
+        $end = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $end_value, wp_timezone());
+        if (
+            !$start
+            || !$end
+            || $start->format('Y-m-d\TH:i') !== $start_value
+            || $end->format('Y-m-d\TH:i') !== $end_value
+            || $end <= $start
+        ) {
             $this->redirect_admin('sbs-schedule', 'invalid_datetime');
         }
 
         global $wpdb;
         $result = $wpdb->insert($this->slots_table, [
-            'starts_at' => $local->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
+            'starts_at' => $start->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
+            'ends_at' => $end->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
             'created_at' => current_time('mysql', true),
-        ], ['%s', '%s']);
+        ], ['%s', '%s', '%s']);
         $this->redirect_admin('sbs-schedule', $result ? 'slot_added' : 'slot_exists');
     }
 
@@ -541,7 +587,7 @@ final class Simple_Booking_System
             $this->redirect_invite($token, $already_booked ? 'slot_unavailable' : 'booking_failed');
         }
 
-        $date = $this->format_datetime($slot->starts_at);
+        $date = $this->format_slot_interval($slot->starts_at, $slot->ends_at);
         $subject = sprintf(__('Booking confirmed: %s', 'simple-booking-system'), $date);
         $message = sprintf(
             __("Hello %s,\n\nYour booking is confirmed for %s.\n\nThank you.", 'simple-booking-system'),
@@ -561,7 +607,7 @@ final class Simple_Booking_System
         }
         global $wpdb;
         $rows = $wpdb->get_results(
-            "SELECT s.id, s.starts_at, b.member_id
+            "SELECT s.id, s.starts_at, s.ends_at, b.member_id
             FROM {$this->slots_table} s
             LEFT JOIN {$this->bookings_table} b ON b.slot_id = s.id
             WHERE s.starts_at >= UTC_TIMESTAMP()
@@ -595,7 +641,7 @@ final class Simple_Booking_System
                         <div class="sbs-slot-list">
                         <?php foreach ($month['slots'] as $row) : ?>
                             <article class="sbs-slot-card <?php echo $row->member_id ? 'is-booked' : 'is-available'; ?>">
-                                <strong><?php echo esc_html($this->format_datetime($row->starts_at)); ?></strong>
+                                <strong><?php echo esc_html($this->format_slot_interval($row->starts_at, $row->ends_at)); ?></strong>
                                 <?php if ($row->member_id) : ?>
                                     <span class="sbs-status sbs-booked"><?php esc_html_e('Booked', 'simple-booking-system'); ?></span>
                                 <?php else : ?>
@@ -623,7 +669,7 @@ final class Simple_Booking_System
     {
         global $wpdb;
         $rows = $wpdb->get_results(
-            "SELECT s.starts_at, m.id AS member_id, m.first_name, m.last_name
+            "SELECT s.starts_at, s.ends_at, m.id AS member_id, m.first_name, m.last_name
             FROM {$this->bookings_table} b
             INNER JOIN {$this->slots_table} s ON s.id = b.slot_id
             INNER JOIN {$this->members_table} m ON m.id = b.member_id
@@ -649,7 +695,7 @@ final class Simple_Booking_System
                     $initial = function_exists('mb_substr') ? mb_substr($row->last_name, 0, 1) : substr($row->last_name, 0, 1);
                     $name .= ' ' . (function_exists('mb_strtoupper') ? mb_strtoupper($initial) : strtoupper($initial));
                 }
-                echo '<li><time>' . esc_html($this->format_datetime($row->starts_at)) . '</time> — ' . esc_html($name) . '</li>';
+                echo '<li><time>' . esc_html($this->format_slot_interval($row->starts_at, $row->ends_at)) . '</time> — ' . esc_html($name) . '</li>';
             }
             echo '</ul>';
         }
@@ -754,6 +800,32 @@ final class Simple_Booking_System
         );
     }
 
+    private function format_time_interval(string $utc_start, string $utc_end): string
+    {
+        $start = strtotime($utc_start . ' UTC');
+        $end = strtotime($utc_end . ' UTC');
+        $same_day = wp_date('Y-m-d', $start) === wp_date('Y-m-d', $end);
+        $end_format = $same_day
+            ? get_option('time_format')
+            : get_option('date_format') . ' ' . get_option('time_format');
+
+        return wp_date(get_option('time_format'), $start) . '–' . wp_date($end_format, $end);
+    }
+
+    private function format_slot_interval(string $utc_start, string $utc_end): string
+    {
+        $start = strtotime($utc_start . ' UTC');
+        $end = strtotime($utc_end . ' UTC');
+        $same_day = wp_date('Y-m-d', $start) === wp_date('Y-m-d', $end);
+        $end_format = $same_day
+            ? get_option('time_format')
+            : get_option('date_format') . ' ' . get_option('time_format');
+
+        return wp_date(get_option('date_format') . ' ' . get_option('time_format'), $start)
+            . '–'
+            . wp_date($end_format, $end);
+    }
+
     private function render_frontend_notice(): void
     {
         $notice = sanitize_key(wp_unslash($_GET['sbs_notice'] ?? ''));
@@ -785,7 +857,7 @@ final class Simple_Booking_System
             'slot_exists' => __('That date and time already exists or could not be saved.', 'simple-booking-system'),
             'slot_removed' => __('Time slot removed.', 'simple-booking-system'),
             'slot_is_booked' => __('A booked time slot cannot be removed.', 'simple-booking-system'),
-            'invalid_datetime' => __('Enter a valid date and time.', 'simple-booking-system'),
+            'invalid_datetime' => __('Enter a valid start and end time. The end must be after the start.', 'simple-booking-system'),
             'action_failed' => __('The requested change could not be completed.', 'simple-booking-system'),
             'email_needs_invite' => __('The subject and message are required, and the message must include [invite-link].', 'simple-booking-system'),
         ];
