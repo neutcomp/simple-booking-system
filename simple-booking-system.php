@@ -234,7 +234,7 @@ final class Simple_Booking_System
         if (strpos($hook, 'simple-booking-system') === false && strpos($hook, 'sbs-schedule') === false && strpos($hook, 'sbs-email') === false) {
             return;
         }
-        wp_enqueue_style('sbs-booking', plugin_dir_url(__FILE__) . 'assets/booking.css', [], self::VERSION);
+        wp_enqueue_style('sbs-booking', plugin_dir_url(__FILE__) . 'assets/booking.css', [], filemtime(__DIR__ . '/assets/booking.css'));
         if (strpos($hook, 'sbs-schedule') !== false) {
             wp_enqueue_script('sbs-booking', plugin_dir_url(__FILE__) . 'assets/booking.js', [], self::VERSION, true);
         }
@@ -248,7 +248,7 @@ final class Simple_Booking_System
             return;
         }
 
-        wp_enqueue_style('sbs-booking', plugin_dir_url(__FILE__) . 'assets/booking.css', [], self::VERSION);
+        wp_enqueue_style('sbs-booking', plugin_dir_url(__FILE__) . 'assets/booking.css', [], filemtime(__DIR__ . '/assets/booking.css'));
         wp_enqueue_script('sbs-booking', plugin_dir_url(__FILE__) . 'assets/booking.js', [], self::VERSION, true);
     }
 
