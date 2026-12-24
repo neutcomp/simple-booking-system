@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Simple Booking System
  * Description: Invite members to book exclusive time slots.
- * Version: 1.2.0
+ * Version: 1.3.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: Simple Booking System
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
 final class Simple_Booking_System
 {
     private const CAPABILITY = 'manage_simple_bookings';
-    private const VERSION = '1.2.0';
+    private const VERSION = '1.3.0';
 
     private string $members_table;
     private string $slots_table;
@@ -46,6 +46,7 @@ final class Simple_Booking_System
         add_action('admin_post_sbs_toggle_member', [$this, 'toggle_member']);
         add_action('admin_post_sbs_bulk_member_invites', [$this, 'bulk_member_invites']);
         add_action('admin_post_sbs_add_slot', [$this, 'add_slot']);
+        add_action('admin_post_sbs_update_slot_capacity', [$this, 'update_slot_capacity']);
         add_action('admin_post_sbs_delete_slot', [$this, 'delete_slot']);
         add_action('admin_post_sbs_send_mail', [$this, 'send_member_mail']);
         add_action('admin_post_sbs_book', [$this, 'book_slot']);
@@ -86,7 +87,7 @@ final class Simple_Booking_System
             }
         }
 
-        if (self::migrate_slot_end_times()) {
+        if (self::migrate_schema()) {
             update_option('sbs_version', self::VERSION);
         }
     }
@@ -99,11 +100,16 @@ final class Simple_Booking_System
 
         self::create_tables();
 
-        if (!self::migrate_slot_end_times()) {
+        if (!self::migrate_schema()) {
             return;
         }
 
         update_option('sbs_version', self::VERSION);
+    }
+
+    private static function migrate_schema(): bool
+    {
+        return self::migrate_slot_end_times() && self::migrate_booking_capacity();
     }
 
     private static function migrate_slot_end_times(): bool
@@ -115,6 +121,47 @@ final class Simple_Booking_System
             error_log('Simple Booking System could not migrate existing slot end times: ' . $wpdb->last_error);
             return false;
         }
+        return true;
+    }
+
+    private static function migrate_booking_capacity(): bool
+    {
+        global $wpdb;
+        $bookings = $wpdb->prefix . 'sbs_bookings';
+        $indexes = $wpdb->get_results("SHOW INDEX FROM {$bookings}");
+        if ($indexes === null) {
+            error_log('Simple Booking System could not inspect booking indexes: ' . $wpdb->last_error);
+            return false;
+        }
+
+        $slot_id_exists = false;
+        $slot_id_unique = false;
+        $slot_seat_exists = false;
+        foreach ($indexes as $index) {
+            if ($index->Key_name === 'slot_id') {
+                $slot_id_exists = true;
+                $slot_id_unique = (int) $index->Non_unique === 0;
+            } elseif ($index->Key_name === 'slot_seat') {
+                $slot_seat_exists = true;
+            }
+        }
+
+        if ($slot_id_unique) {
+            if ($wpdb->query("ALTER TABLE {$bookings} DROP INDEX slot_id") === false) {
+                error_log('Simple Booking System could not remove the single-booking index: ' . $wpdb->last_error);
+                return false;
+            }
+            $slot_id_exists = false;
+        }
+        if (!$slot_id_exists && $wpdb->query("ALTER TABLE {$bookings} ADD KEY slot_id (slot_id)") === false) {
+            error_log('Simple Booking System could not add the booking lookup index: ' . $wpdb->last_error);
+            return false;
+        }
+        if (!$slot_seat_exists && $wpdb->query("ALTER TABLE {$bookings} ADD UNIQUE KEY slot_seat (slot_id, seat_number)") === false) {
+            error_log('Simple Booking System could not add the unique seat index: ' . $wpdb->last_error);
+            return false;
+        }
+
         return true;
     }
 
@@ -147,6 +194,7 @@ final class Simple_Booking_System
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             starts_at datetime NOT NULL,
             ends_at datetime DEFAULT NULL,
+            people_needed smallint(5) unsigned NOT NULL DEFAULT 1,
             created_at datetime NOT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY starts_at (starts_at)
@@ -155,10 +203,12 @@ final class Simple_Booking_System
         dbDelta("CREATE TABLE {$bookings} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             slot_id bigint(20) unsigned NOT NULL,
+            seat_number smallint(5) unsigned NOT NULL DEFAULT 1,
             member_id bigint(20) unsigned NOT NULL,
             booked_at datetime NOT NULL,
             PRIMARY KEY  (id),
-            UNIQUE KEY slot_id (slot_id),
+            KEY slot_id (slot_id),
+            UNIQUE KEY slot_seat (slot_id, seat_number),
             KEY member_id (member_id)
         ) {$charset_collate};");
     }
@@ -311,7 +361,8 @@ final class Simple_Booking_System
         $this->require_capability();
         global $wpdb;
         $rows = $wpdb->get_results(
-            "SELECT s.id, s.starts_at, s.ends_at, b.member_id, m.first_name, m.last_name, m.email
+            "SELECT s.id AS slot_id, s.starts_at, s.ends_at, s.people_needed,
+                b.id AS booking_id, b.seat_number, b.member_id, m.first_name, m.last_name, m.email
             FROM {$this->slots_table} s
             LEFT JOIN {$this->bookings_table} b ON b.slot_id = s.id
             LEFT JOIN {$this->members_table} m ON m.id = b.member_id
@@ -323,7 +374,15 @@ final class Simple_Booking_System
             $date = wp_date('Y-m-d', $timestamp);
             $month_key = substr($date, 0, 7);
             $calendar[$month_key]['label'] = wp_date('F Y', $timestamp);
-            $calendar[$month_key]['days'][$date][] = $row;
+            if (!isset($calendar[$month_key]['days'][$date][$row->slot_id])) {
+                $calendar[$month_key]['days'][$date][$row->slot_id] = [
+                    'slot' => $row,
+                    'bookings' => [],
+                ];
+            }
+            if ($row->booking_id) {
+                $calendar[$month_key]['days'][$date][$row->slot_id]['bookings'][(int) $row->seat_number] = $row;
+            }
         }
         $current_month = wp_date('Y-m', time());
         if (!isset($calendar[$current_month])) {
@@ -345,6 +404,7 @@ final class Simple_Booking_System
                     <label><?php esc_html_e('Date', 'simple-booking-system'); ?> <input required type="date" name="slot_date"></label>
                     <label><?php esc_html_e('Start time', 'simple-booking-system'); ?> <input required type="time" name="start_time" step="60"></label>
                     <label><?php esc_html_e('End time', 'simple-booking-system'); ?> <input required type="time" name="end_time" step="60"></label>
+                    <label><?php esc_html_e('People needed', 'simple-booking-system'); ?> <input required type="number" name="people_needed" min="1" max="100" step="1" value="1"></label>
                     <?php submit_button(__('Add slot', 'simple-booking-system'), 'primary', 'submit', false); ?>
                 </form>
             </section>
@@ -390,17 +450,43 @@ final class Simple_Booking_System
                                         <?php wp_nonce_field('sbs_add_slot'); ?>
                                         <label><?php esc_html_e('Start time', 'simple-booking-system'); ?><input required type="time" name="start_time" step="60"></label>
                                         <label><?php esc_html_e('End time', 'simple-booking-system'); ?><input required type="time" name="end_time" step="60"></label>
+                                        <label><?php esc_html_e('People needed', 'simple-booking-system'); ?><input required type="number" name="people_needed" min="1" max="100" step="1" value="1"></label>
                                         <button type="submit" class="button button-primary"><?php esc_html_e('Add slot', 'simple-booking-system'); ?></button>
                                     </form>
-                                    <?php foreach ($month['days'][$date] ?? [] as $row) : ?>
-                                        <div class="sbs-calendar-event <?php echo $row->member_id ? 'is-booked' : 'is-available'; ?>">
-                                            <span><?php echo esc_html($this->format_time_interval($row->starts_at, $row->ends_at)); ?></span>
-                                            <?php if ($row->member_id) : ?>
-                                                <span><?php echo esc_html(trim($row->first_name . ' ' . $row->last_name)); ?></span>
-                                                <span class="sbs-calendar-email"><?php echo esc_html($row->email); ?></span>
+                                    <?php foreach ($month['days'][$date] ?? [] as $slot_data) :
+                                        $slot = $slot_data['slot'];
+                                        $bookings = $slot_data['bookings'];
+                                        $booked_count = count($bookings);
+                                        $is_full = $booked_count >= (int) $slot->people_needed;
+                                        ?>
+                                        <div class="sbs-calendar-event <?php echo $is_full ? 'is-booked' : 'is-available'; ?>">
+                                            <strong><?php echo esc_html($this->format_time_interval($slot->starts_at, $slot->ends_at)); ?></strong>
+                                            <span><?php echo esc_html(sprintf(__('%1$d of %2$d places booked', 'simple-booking-system'), $booked_count, $slot->people_needed)); ?></span>
+                                            <?php for ($seat = 1; $seat <= (int) $slot->people_needed; $seat++) :
+                                                $booking = $bookings[$seat] ?? null;
+                                                ?>
+                                                <span class="sbs-seat-status <?php echo $booking ? 'is-booked' : 'is-available'; ?>">
+                                                    <?php if ($booking) : ?>
+                                                        <?php echo esc_html(sprintf(__('Place %1$d: booked by %2$s', 'simple-booking-system'), $seat, trim($booking->first_name . ' ' . $booking->last_name))); ?>
+                                                        <span class="sbs-calendar-email"><?php echo esc_html($booking->email); ?></span>
+                                                    <?php else : ?>
+                                                        <?php echo esc_html(sprintf(__('Place %d: available', 'simple-booking-system'), $seat)); ?>
+                                                    <?php endif; ?>
+                                                </span>
+                                            <?php endfor; ?>
+                                            <form class="sbs-capacity-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                                <input type="hidden" name="action" value="sbs_update_slot_capacity">
+                                                <input type="hidden" name="slot_id" value="<?php echo esc_attr($slot->slot_id); ?>">
+                                                <?php wp_nonce_field('sbs_update_slot_capacity_' . $slot->slot_id); ?>
+                                                <label><?php esc_html_e('People needed', 'simple-booking-system'); ?>
+                                                    <input required type="number" name="people_needed" min="1" max="100" step="1" value="<?php echo esc_attr($slot->people_needed); ?>">
+                                                </label>
+                                                <button type="submit" class="button"><?php esc_html_e('Save places', 'simple-booking-system'); ?></button>
+                                            </form>
+                                            <?php if (!$booked_count) : ?>
+                                                <?php $this->admin_action_form('sbs_delete_slot', $slot->slot_id, __('Remove', 'simple-booking-system'), 'delete'); ?>
                                             <?php else : ?>
-                                                <span><?php esc_html_e('Available', 'simple-booking-system'); ?></span>
-                                                <?php $this->admin_action_form('sbs_delete_slot', $row->id, __('Remove', 'simple-booking-system'), 'delete'); ?>
+                                                <span class="sbs-calendar-email"><?php esc_html_e('A booked time slot cannot be removed.', 'simple-booking-system'); ?></span>
                                             <?php endif; ?>
                                         </div>
                                     <?php endforeach; ?>
@@ -593,6 +679,10 @@ final class Simple_Booking_System
         $date_value = sanitize_text_field(wp_unslash($_POST['slot_date'] ?? ''));
         $start_time = sanitize_text_field(wp_unslash($_POST['start_time'] ?? ''));
         $end_time = sanitize_text_field(wp_unslash($_POST['end_time'] ?? ''));
+        $people_needed_value = sanitize_text_field(wp_unslash($_POST['people_needed'] ?? ''));
+        $people_needed = filter_var($people_needed_value, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 100],
+        ]);
         $start_value = $date_value . ' ' . $start_time;
         $end_value = $date_value . ' ' . $end_time;
         $start = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $start_value, wp_timezone());
@@ -603,6 +693,7 @@ final class Simple_Booking_System
             || $start->format('Y-m-d H:i') !== $start_value
             || $end->format('Y-m-d H:i') !== $end_value
             || $end <= $start
+            || $people_needed === false
         ) {
             $this->redirect_admin('sbs-schedule', 'invalid_datetime');
         }
@@ -611,8 +702,9 @@ final class Simple_Booking_System
         $result = $wpdb->insert($this->slots_table, [
             'starts_at' => $start->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
             'ends_at' => $end->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
+            'people_needed' => $people_needed,
             'created_at' => current_time('mysql', true),
-        ], ['%s', '%s', '%s']);
+        ], ['%s', '%s', '%d', '%s']);
         $this->redirect_admin('sbs-schedule', $result ? 'slot_added' : 'slot_exists');
     }
 
@@ -626,6 +718,44 @@ final class Simple_Booking_System
         }
         $deleted = $wpdb->delete($this->slots_table, ['id' => $id], ['%d']);
         $this->redirect_admin('sbs-schedule', $deleted ? 'slot_removed' : 'action_failed');
+    }
+
+    public function update_slot_capacity(): void
+    {
+        $this->require_capability();
+        $slot_id = absint($_POST['slot_id'] ?? 0);
+        check_admin_referer('sbs_update_slot_capacity_' . $slot_id);
+
+        $capacity = filter_var(
+            sanitize_text_field(wp_unslash($_POST['people_needed'] ?? '')),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 100]]
+        );
+        if (!$slot_id || $capacity === false) {
+            $this->redirect_admin('sbs-schedule', 'invalid_capacity');
+        }
+
+        global $wpdb;
+        $exists = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->slots_table} WHERE id = %d", $slot_id));
+        $highest_booked_place = $wpdb->get_var($wpdb->prepare(
+            "SELECT MAX(seat_number) FROM {$this->bookings_table} WHERE slot_id = %d",
+            $slot_id
+        ));
+        if (!$exists || $highest_booked_place === false) {
+            $this->redirect_admin('sbs-schedule', 'action_failed');
+        }
+        if ((int) $capacity < (int) $highest_booked_place) {
+            $this->redirect_admin('sbs-schedule', 'capacity_too_low');
+        }
+
+        $updated = $wpdb->update(
+            $this->slots_table,
+            ['people_needed' => $capacity],
+            ['id' => $slot_id],
+            ['%d'],
+            ['%d']
+        );
+        $this->redirect_admin('sbs-schedule', $updated === false ? 'action_failed' : 'slot_capacity_updated');
     }
 
     public function send_member_mail(): void
@@ -672,34 +802,47 @@ final class Simple_Booking_System
     {
         $token = sanitize_text_field(wp_unslash($_POST['invite_token'] ?? ''));
         $slot_id = absint($_POST['slot_id'] ?? 0);
+        $seat_number = absint($_POST['seat_number'] ?? 0);
         $nonce = sanitize_text_field(wp_unslash($_POST['_sbs_nonce'] ?? ''));
         $member = $this->find_member_by_token($token);
-        if (!$member || !$slot_id || !wp_verify_nonce($nonce, 'sbs_book_' . $slot_id)) {
+        if (
+            !$member
+            || !$slot_id
+            || !$seat_number
+            || !wp_verify_nonce($nonce, 'sbs_book_' . $slot_id . '_' . $seat_number)
+        ) {
             $this->redirect_invite($token, 'invalid_link');
         }
 
         global $wpdb;
         $slot = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$this->slots_table} WHERE id = %d", $slot_id));
-        if (!$slot || strtotime($slot->starts_at . ' UTC') <= time()) {
+        if (!$slot || $seat_number > (int) $slot->people_needed || strtotime($slot->starts_at . ' UTC') <= time()) {
             $this->redirect_invite($token, 'slot_unavailable');
         }
 
         $inserted = $wpdb->insert($this->bookings_table, [
             'slot_id' => $slot_id,
+            'seat_number' => $seat_number,
             'member_id' => $member->id,
             'booked_at' => current_time('mysql', true),
-        ], ['%d', '%d', '%s']);
+        ], ['%d', '%d', '%d', '%s']);
         if (!$inserted) {
-            $already_booked = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->bookings_table} WHERE slot_id = %d", $slot_id));
+            $already_booked = $wpdb->get_var($wpdb->prepare(
+                "SELECT id FROM {$this->bookings_table} WHERE slot_id = %d AND seat_number = %d",
+                $slot_id,
+                $seat_number
+            ));
             $this->redirect_invite($token, $already_booked ? 'slot_unavailable' : 'booking_failed');
         }
 
         $date = $this->format_slot_interval($slot->starts_at, $slot->ends_at);
         $subject = sprintf(__('Booking confirmed: %s', 'simple-booking-system'), $date);
         $message = sprintf(
-            __("Hello %s,\n\nYour booking is confirmed for %s.\n\nThank you.", 'simple-booking-system'),
+            __("Hello %1$s,\n\nYour booking for %2$s (place %3$d of %4$d) is confirmed.\n\nThank you.", 'simple-booking-system'),
             $member->first_name,
-            $date
+            $date,
+            $seat_number,
+            $slot->people_needed
         );
         $mail_sent = wp_mail($member->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8']);
         $this->redirect_invite($token, $mail_sent ? 'booking_confirmed' : 'booking_email_failed');
@@ -714,7 +857,7 @@ final class Simple_Booking_System
         }
         global $wpdb;
         $rows = $wpdb->get_results(
-            "SELECT s.id, s.starts_at, s.ends_at, b.member_id
+            "SELECT s.id AS slot_id, s.starts_at, s.ends_at, s.people_needed, b.seat_number, b.member_id
             FROM {$this->slots_table} s
             LEFT JOIN {$this->bookings_table} b ON b.slot_id = s.id
             WHERE s.starts_at >= UTC_TIMESTAMP()
@@ -725,7 +868,15 @@ final class Simple_Booking_System
             $timestamp = strtotime($row->starts_at . ' UTC');
             $month_key = wp_date('Y-m', $timestamp);
             $months[$month_key]['label'] = wp_date('F Y', $timestamp);
-            $months[$month_key]['slots'][] = $row;
+            if (!isset($months[$month_key]['slots'][$row->slot_id])) {
+                $months[$month_key]['slots'][$row->slot_id] = [
+                    'slot' => $row,
+                    'booked_seats' => [],
+                ];
+            }
+            if ($row->seat_number) {
+                $months[$month_key]['slots'][$row->slot_id]['booked_seats'][(int) $row->seat_number] = true;
+            }
         }
 
         ob_start();
@@ -733,7 +884,7 @@ final class Simple_Booking_System
         <div class="sbs-calendar">
             <?php $this->render_frontend_notice(); ?>
             <h2><?php echo esc_html(sprintf(__('Welcome, %s', 'simple-booking-system'), $member->first_name)); ?></h2>
-            <p><?php esc_html_e('Choose any number of available time slots. Each slot can only be booked once.', 'simple-booking-system'); ?></p>
+            <p><?php esc_html_e('Choose one or more available places. Each place can only be booked once.', 'simple-booking-system'); ?></p>
             <?php if (!$months) : ?>
                 <p class="sbs-message"><?php esc_html_e('There are no upcoming time slots available right now.', 'simple-booking-system'); ?></p>
             <?php else : ?>
@@ -746,22 +897,29 @@ final class Simple_Booking_System
                     <section class="sbs-month" data-month="<?php echo esc_attr($month_key); ?>" data-label="<?php echo esc_attr($month['label']); ?>">
                         <h3><?php echo esc_html($month['label']); ?></h3>
                         <div class="sbs-slot-list">
-                        <?php foreach ($month['slots'] as $row) : ?>
-                            <article class="sbs-slot-card <?php echo $row->member_id ? 'is-booked' : 'is-available'; ?>">
-                                <strong><?php echo esc_html($this->format_slot_interval($row->starts_at, $row->ends_at)); ?></strong>
-                                <?php if ($row->member_id) : ?>
-                                    <span class="sbs-status sbs-booked"><?php esc_html_e('Booked', 'simple-booking-system'); ?></span>
-                                <?php else : ?>
-                                    <span class="sbs-status sbs-available"><?php esc_html_e('Available', 'simple-booking-system'); ?></span>
-                                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                                        <input type="hidden" name="action" value="sbs_book">
-                                        <input type="hidden" name="invite_token" value="<?php echo esc_attr($token); ?>">
-                                        <input type="hidden" name="slot_id" value="<?php echo esc_attr($row->id); ?>">
-                                        <?php wp_nonce_field('sbs_book_' . $row->id, '_sbs_nonce'); ?>
-                                        <button type="submit" class="sbs-book-button"><?php esc_html_e('Book this time', 'simple-booking-system'); ?></button>
-                                    </form>
-                                <?php endif; ?>
-                            </article>
+                        <?php foreach ($month['slots'] as $slot_data) :
+                            $row = $slot_data['slot'];
+                            for ($seat_number = 1; $seat_number <= (int) $row->people_needed; $seat_number++) :
+                                $is_booked = isset($slot_data['booked_seats'][$seat_number]);
+                                ?>
+                                <article class="sbs-slot-card <?php echo $is_booked ? 'is-booked' : 'is-available'; ?>">
+                                    <strong><?php echo esc_html($this->format_slot_interval($row->starts_at, $row->ends_at)); ?></strong>
+                                    <span><?php echo esc_html(sprintf(__('Place %1$d of %2$d', 'simple-booking-system'), $seat_number, $row->people_needed)); ?></span>
+                                    <?php if ($is_booked) : ?>
+                                        <span class="sbs-status sbs-booked"><?php esc_html_e('Booked', 'simple-booking-system'); ?></span>
+                                    <?php else : ?>
+                                        <span class="sbs-status sbs-available"><?php esc_html_e('Available', 'simple-booking-system'); ?></span>
+                                        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                            <input type="hidden" name="action" value="sbs_book">
+                                            <input type="hidden" name="invite_token" value="<?php echo esc_attr($token); ?>">
+                                            <input type="hidden" name="slot_id" value="<?php echo esc_attr($row->slot_id); ?>">
+                                            <input type="hidden" name="seat_number" value="<?php echo esc_attr($seat_number); ?>">
+                                            <?php wp_nonce_field('sbs_book_' . $row->slot_id . '_' . $seat_number, '_sbs_nonce'); ?>
+                                            <button type="submit" class="sbs-book-button"><?php esc_html_e('Book this time', 'simple-booking-system'); ?></button>
+                                        </form>
+                                    <?php endif; ?>
+                                </article>
+                            <?php endfor; ?>
                         <?php endforeach; ?>
                         </div>
                     </section>
@@ -966,7 +1124,10 @@ final class Simple_Booking_System
             'slot_exists' => __('That date and time already exists or could not be saved.', 'simple-booking-system'),
             'slot_removed' => __('Time slot removed.', 'simple-booking-system'),
             'slot_is_booked' => __('A booked time slot cannot be removed.', 'simple-booking-system'),
-            'invalid_datetime' => __('Enter a valid start and end time. The end must be after the start.', 'simple-booking-system'),
+            'slot_capacity_updated' => __('The number of places for this time slot has been updated.', 'simple-booking-system'),
+            'capacity_too_low' => __('Capacity cannot be lower than the highest already-booked place.', 'simple-booking-system'),
+            'invalid_capacity' => __('Enter a whole number of people between 1 and 100.', 'simple-booking-system'),
+            'invalid_datetime' => __('Enter a valid start and end time, and choose between 1 and 100 people. The end must be after the start.', 'simple-booking-system'),
             'action_failed' => __('The requested change could not be completed.', 'simple-booking-system'),
             'email_needs_invite' => __('The subject and message are required, and the message must include [invite-link].', 'simple-booking-system'),
         ];
