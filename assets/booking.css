@@ -152,14 +152,19 @@
     padding: 7px;
 }
 
-.sbs-admin .sbs-calendar-event.is-available {
-    border-left-color: #228b4e;
-    background: #f6fbf7;
-}
-
-.sbs-admin .sbs-calendar-event.is-booked {
+.sbs-admin .sbs-calendar-event.is-empty {
     border-left-color: #c62828;
     background: #fff8f8;
+}
+
+.sbs-admin .sbs-calendar-event.is-partial {
+    border-left-color: #d97706;
+    background: #fff8e8;
+}
+
+.sbs-admin .sbs-calendar-event.is-full {
+    border-left-color: #228b4e;
+    background: #f6fbf7;
 }
 
 .sbs-admin .sbs-seat-status {

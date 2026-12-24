@@ -19,9 +19,16 @@ function __($message, $domain) { return $message; }
 function esc_html($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); }
 function esc_html__($message, $domain) { return esc_html($message); }
 function esc_html_e($message, $domain) { echo esc_html($message); }
+function esc_attr($value) { return esc_html($value); }
 function esc_url($url) { return esc_html($url); }
 function admin_url($path) { return 'https://example.test/wp-admin/' . $path; }
 function add_query_arg($key, $value, $url) { return $url . '&' . rawurlencode($key) . '=' . rawurlencode($value); }
+function wp_unslash($value) { return $value; }
+function sanitize_key($key) { return preg_replace('/[^a-z0-9_\-]/', '', strtolower($key)); }
+function wp_timezone() { return $GLOBALS['now']->getTimezone(); }
+function wp_nonce_field($action) { echo '<input type="hidden" name="_wpnonce" value="test">'; }
+function wp_json_encode($value) { return json_encode($value); }
+function submit_button($label, $type, $name, $wrap) { echo '<button type="submit">' . esc_html($label) . '</button>'; }
 function current_user_can($capability) { return $GLOBALS['allowed'] && $capability === 'manage_simple_bookings'; }
 function wp_die($message) { throw new RuntimeException($message); }
 function get_option($key) { return $key === 'date_format' ? 'Y-m-d' : 'H:i'; }
@@ -50,7 +57,7 @@ $wpdb = new class {
         $this->db->sqliteCreateFunction('sbs_timestampdiff', function ($start, $end) {
             return strtotime($end . ' UTC') - strtotime($start . ' UTC');
         }, 2);
-        $this->db->exec('CREATE TABLE wp_sbs_members (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT, invite_disabled INTEGER)');
+        $this->db->exec('CREATE TABLE wp_sbs_members (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT, invite_disabled INTEGER, email TEXT)');
         $this->db->exec('CREATE TABLE wp_sbs_slots (id INTEGER PRIMARY KEY, starts_at TEXT, ends_at TEXT, people_needed INTEGER)');
         $this->db->exec('CREATE TABLE wp_sbs_bookings (id INTEGER PRIMARY KEY, slot_id INTEGER, member_id INTEGER, seat_number INTEGER)');
     }
@@ -97,6 +104,21 @@ function dashboard(array $parameters = []): DOMXPath {
     return new DOMXPath($document);
 }
 
+function schedule(): DOMXPath {
+    global $plugin;
+    ob_start();
+    try {
+        $plugin->render_schedule_page();
+        $html = ob_get_contents();
+    } finally {
+        ob_end_clean();
+    }
+    $document = new DOMDocument();
+    $html = str_replace(['<section ', '</section>'], ['<div ', '</div>'], $html);
+    $document->loadHTML('<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body>' . $html . '</body></html>');
+    return new DOMXPath($document);
+}
+
 function column(DOMXPath $page, int $table, int $column): array {
     $values = [];
     foreach ($page->query('(//table)[' . $table . ']/tbody/tr/td[' . $column . ']') as $cell) {
@@ -111,9 +133,9 @@ try {
     check($menus['simple-booking-system'][5][1] === 'render_members_page', 'Existing members route must be preserved.');
 
     $wpdb->db->exec("INSERT INTO wp_sbs_members VALUES
-        (1, 'Alex', 'Runner', 0), (2, 'Bea', '<script>alert(1)</script>', 0),
-        (3, 'Chris', 'Nobody', 1), (4, 'Dana', 'Cancelled', 0),
-        (5, 'Erin', 'Gone', 0), (6, 'Alex', 'Runner', 0), (7, 'Zero', 'Start', 0)");
+        (1, 'Alex', 'Runner', 0, 'alex@example.test'), (2, 'Bea', '<script>alert(1)</script>', 0, 'bea@example.test'),
+        (3, 'Chris', 'Nobody', 1, 'chris@example.test'), (4, 'Dana', 'Cancelled', 0, 'dana@example.test'),
+        (5, 'Erin', 'Gone', 0, 'erin@example.test'), (6, 'Alex', 'Runner', 0, 'alex2@example.test'), (7, 'Zero', 'Start', 0, 'zero@example.test')");
     $wpdb->db->exec("INSERT INTO wp_sbs_slots VALUES
         (1, '2030-03-30 12:00:00', '2030-03-30 13:30:00', 3),
         (2, '2030-03-31 00:30:00', '2030-03-31 02:30:00', 2),
@@ -127,6 +149,14 @@ try {
         (5, 3, 2, 1), (6, 3, 6, 2), (7, 5, 7, 1), (8, 6, 4, 1), (9, 7, 5, 1)');
     $wpdb->db->exec('DELETE FROM wp_sbs_bookings WHERE id = 8');
     $wpdb->db->exec('DELETE FROM wp_sbs_slots WHERE id = 7');
+
+    $page = schedule();
+    $empty_event = $page->query('//div[contains(concat(" ", normalize-space(@class), " "), " sbs-calendar-event ") and .//span[contains(text(), "0 of 4 places booked")]]')->item(0);
+    $partial_event = $page->query('//div[contains(concat(" ", normalize-space(@class), " "), " sbs-calendar-event ") and .//span[contains(text(), "1 of 2 places booked")]]')->item(0);
+    $full_event = $page->query('//div[contains(concat(" ", normalize-space(@class), " "), " sbs-calendar-event ") and .//span[contains(text(), "2 of 2 places booked")]]')->item(0);
+    check($empty_event !== null && strpos($empty_event->getAttribute('class'), 'is-empty') !== false, 'Admin slots with no bookings must have the empty status.');
+    check($partial_event !== null && strpos($partial_event->getAttribute('class'), 'is-partial') !== false, 'Partially booked admin slots must have the partial status.');
+    check($full_event !== null && strpos($full_event->getAttribute('class'), 'is-full') !== false, 'Fully booked admin slots must have the full status.');
 
     $page = dashboard();
     check(count($wpdb->queries) === 2, 'Hidden no-bookings list must not be queried.');

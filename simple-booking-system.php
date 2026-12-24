@@ -671,8 +671,11 @@ final class Simple_Booking_System
                                         $bookings = $slot_data['bookings'];
                                         $booked_count = count($bookings);
                                         $is_full = $booked_count >= (int) $slot->people_needed;
+                                        $booking_status = $booked_count === 0
+                                            ? 'is-empty'
+                                            : ($is_full ? 'is-full' : 'is-partial');
                                         ?>
-                                        <div class="sbs-calendar-event <?php echo $is_full ? 'is-booked' : 'is-available'; ?>">
+                                        <div class="sbs-calendar-event <?php echo esc_attr($booking_status); ?>">
                                             <strong><?php echo esc_html($this->format_time_interval($slot->starts_at, $slot->ends_at)); ?></strong>
                                             <span><?php echo esc_html(sprintf(__('%1$d of %2$d places booked', 'simple-booking-system'), $booked_count, $slot->people_needed)); ?></span>
                                             <?php for ($seat = 1; $seat <= (int) $slot->people_needed; $seat++) :
