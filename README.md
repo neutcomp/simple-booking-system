@@ -10,6 +10,8 @@ A WordPress plugin for managing members, sending individual booking invitations,
 4. Use **Bookings → Schedule** to select one date and its start/end times in the WordPress site timezone, then see the month calendar, availability, and booking member. Slots cannot cross into another day. Existing slots are migrated with a one-hour duration.
 5. Edit the default subject and message under **Bookings → Email members** and send invitations to members with invitations enabled.
 
+The plugin interface and default email text are translated into Dutch for WordPress sites using the `nl_NL` locale.
+
 Each member receives a stable, individual invitation link. The token is stored as a hash for validation and encrypted for re-sending; changing the WordPress authentication salts will prevent the plugin from decrypting existing tokens for future mail-outs. Previously issued links continue to validate unless the member record is removed. Serve the site over HTTPS because an invitation URL is a private bearer link.
 
 ## Shortcodes

@@ -7,6 +7,7 @@
  * Requires PHP: 7.4
  * Author: Simple Booking System
  * Text Domain: simple-booking-system
+ * Domain Path: /languages
  */
 
 if (!defined('ABSPATH')) {
@@ -30,6 +31,7 @@ final class Simple_Booking_System
         $this->slots_table = $wpdb->prefix . 'sbs_slots';
         $this->bookings_table = $wpdb->prefix . 'sbs_bookings';
 
+        add_action('plugins_loaded', [$this, 'load_textdomain']);
         add_action('admin_menu', [$this, 'register_admin_menu']);
         add_action('init', [$this, 'maybe_upgrade']);
         add_action('admin_enqueue_scripts', [$this, 'enqueue_admin_assets']);
@@ -48,6 +50,15 @@ final class Simple_Booking_System
         add_action('admin_post_sbs_send_mail', [$this, 'send_member_mail']);
         add_action('admin_post_sbs_book', [$this, 'book_slot']);
         add_action('admin_post_nopriv_sbs_book', [$this, 'book_slot']);
+    }
+
+    public function load_textdomain(): void
+    {
+        load_plugin_textdomain(
+            'simple-booking-system',
+            false,
+            dirname(plugin_basename(__FILE__)) . '/languages'
+        );
     }
 
     public static function activate(): void

@@ -1,0 +1,319 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Simple Booking System 1.1.0\n"
+"PO-Revision-Date: 2026-12-24 08:35+0100\n"
+"Last-Translator: Simple Booking System contributors\n"
+"Language-Team: Dutch\n"
+"Language: nl_NL\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Member booking"
+msgstr "Ledenreservering"
+
+msgid "Bookings"
+msgstr "Boekingen"
+
+msgid "Members"
+msgstr "Leden"
+
+msgid "Schedule"
+msgstr "Planning"
+
+msgid "Email members"
+msgstr "E-mail leden"
+
+msgid "Add a member"
+msgstr "Lid toevoegen"
+
+msgid "First name"
+msgstr "Voornaam"
+
+msgid "Last name"
+msgstr "Achternaam"
+
+msgid "Email"
+msgstr "E-mailadres"
+
+msgid "Add member"
+msgstr "Lid toevoegen"
+
+msgid "Import members from CSV"
+msgstr "Leden importeren uit CSV"
+
+msgid "Use columns firstname, lastname, email. A header row is optional."
+msgstr "Gebruik de kolommen firstname, lastname en email. Een kopregel is optioneel."
+
+msgid "Import CSV"
+msgstr "CSV importeren"
+
+msgid "Bulk invitation settings"
+msgstr "Instellingen voor uitnodigingen"
+
+msgid "These settings control future bulk invitation emails. Existing booking links are not revoked."
+msgstr "Deze instellingen bepalen wie toekomstige groepsuitnodigingen ontvangt. Bestaande boekingslinks worden niet ingetrokken."
+
+msgid "Disable invitations for all members"
+msgstr "Uitnodigingen voor alle leden uitschakelen"
+
+msgid "Enable invitations for all members"
+msgstr "Uitnodigingen voor alle leden inschakelen"
+
+msgid "Disable invitations for every member?"
+msgstr "Uitnodigingen voor alle leden uitschakelen?"
+
+msgid "Member list"
+msgstr "Ledenlijst"
+
+msgid "Search members by name"
+msgstr "Leden zoeken op naam"
+
+msgid "Search by name"
+msgstr "Zoeken op naam"
+
+msgid "Search"
+msgstr "Zoeken"
+
+msgid "Clear search"
+msgstr "Zoekopdracht wissen"
+
+msgid "Name"
+msgstr "Naam"
+
+msgid "Invitations"
+msgstr "Uitnodigingen"
+
+msgid "Actions"
+msgstr "Acties"
+
+msgid "No members match that name."
+msgstr "Geen leden gevonden met die naam."
+
+msgid "No members yet."
+msgstr "Er zijn nog geen leden."
+
+msgid "Disabled"
+msgstr "Uitgeschakeld"
+
+msgid "Enabled"
+msgstr "Ingeschakeld"
+
+msgid "Enable invites"
+msgstr "Uitnodigingen inschakelen"
+
+msgid "Disable invites"
+msgstr "Uitnodigingen uitschakelen"
+
+msgid "Remove"
+msgstr "Verwijderen"
+
+msgid "Add a time slot"
+msgstr "Tijdslot toevoegen"
+
+msgid "Date"
+msgstr "Datum"
+
+msgid "Start time"
+msgstr "Begintijd"
+
+msgid "End time"
+msgstr "Eindtijd"
+
+msgid "Add slot"
+msgstr "Tijdslot toevoegen"
+
+msgid "Calendar and bookings"
+msgstr "Kalender en boekingen"
+
+msgid "Available"
+msgstr "Beschikbaar"
+
+msgid "Booked"
+msgstr "Geboekt"
+
+msgid "No time slots have been added."
+msgstr "Er zijn nog geen tijdsloten toegevoegd."
+
+msgid "Mon"
+msgstr "Ma"
+
+msgid "Tue"
+msgstr "Di"
+
+msgid "Wed"
+msgstr "Wo"
+
+msgid "Thu"
+msgstr "Do"
+
+msgid "Fri"
+msgstr "Vr"
+
+msgid "Sat"
+msgstr "Za"
+
+msgid "Sun"
+msgstr "Zo"
+
+msgid "Book your preferred time"
+msgstr "Kies uw gewenste tijd"
+
+msgid ""
+"Hello [first-name],\n"
+"\n"
+"Please choose one or more available times using your personal booking link:\n"
+"\n"
+"[invite-link]\n"
+"\n"
+"We look forward to seeing you."
+msgstr ""
+"Hallo [first-name],\n"
+"\n"
+"Kies een of meer beschikbare tijden via uw persoonlijke boekingslink:\n"
+"\n"
+"[invite-link]\n"
+"\n"
+"We zien u graag."
+
+msgid "The message is sent to every member whose invitations are enabled. The invite link is unique to each member and can be reused to book more than one slot."
+msgstr "Het bericht wordt verzonden naar alle leden voor wie uitnodigingen zijn ingeschakeld. De uitnodigingslink is uniek per lid en kan worden hergebruikt om meerdere tijdsloten te boeken."
+
+msgid "Subject"
+msgstr "Onderwerp"
+
+msgid "Message"
+msgstr "Bericht"
+
+msgid "Available placeholders: [invite-link], [first-name], [last-name], [full-name]."
+msgstr "Beschikbare variabelen: [invite-link], [first-name], [last-name], [full-name]."
+
+msgid "Save message and send to active members"
+msgstr "Bericht opslaan en naar actieve leden verzenden"
+
+#, php-format
+msgid "Booking confirmed: %s"
+msgstr "Boeking bevestigd: %s"
+
+#, php-format
+msgid ""
+"Hello %s,\n"
+"\n"
+"Your booking is confirmed for %s.\n"
+"\n"
+"Thank you."
+msgstr ""
+"Hallo %s,\n"
+"\n"
+"Uw boeking voor %s is bevestigd.\n"
+"\n"
+"Bedankt."
+
+msgid "This booking link is invalid. Please use the personal link in your invitation email."
+msgstr "Deze boekingslink is ongeldig. Gebruik de persoonlijke link in uw uitnodigingsmail."
+
+#, php-format
+msgid "Welcome, %s"
+msgstr "Welkom, %s"
+
+msgid "Choose any number of available time slots. Each slot can only be booked once."
+msgstr "Kies een of meer beschikbare tijdsloten. Elk tijdslot kan maar één keer worden geboekt."
+
+msgid "There are no upcoming time slots available right now."
+msgstr "Er zijn momenteel geen toekomstige tijdsloten beschikbaar."
+
+msgid "Calendar months"
+msgstr "Kalendermaanden"
+
+msgid "Previous month"
+msgstr "Vorige maand"
+
+msgid "Next month"
+msgstr "Volgende maand"
+
+msgid "Book this time"
+msgstr "Boek dit tijdslot"
+
+msgid "No bookings yet."
+msgstr "Er zijn nog geen boekingen."
+
+msgid "Your booking is confirmed. A confirmation email has been sent."
+msgstr "Uw boeking is bevestigd. Er is een bevestigingsmail verzonden."
+
+msgid "Your booking is confirmed, but the confirmation email could not be sent. Please contact the organizer."
+msgstr "Uw boeking is bevestigd, maar de bevestigingsmail kon niet worden verzonden. Neem contact op met de organisator."
+
+msgid "That time is no longer available. Please choose another slot."
+msgstr "Dat tijdstip is niet meer beschikbaar. Kies een ander tijdslot."
+
+msgid "The booking link could not be verified."
+msgstr "De boekingslink kon niet worden gecontroleerd."
+
+msgid "We could not complete the booking. Please try again or contact the organizer."
+msgstr "We konden de boeking niet voltooien. Probeer het opnieuw of neem contact op met de organisator."
+
+msgid "Member added."
+msgstr "Lid toegevoegd."
+
+msgid "That email address already exists or could not be saved."
+msgstr "Dit e-mailadres bestaat al of kon niet worden opgeslagen."
+
+msgid "Member and their bookings removed."
+msgstr "Lid en bijbehorende boekingen verwijderd."
+
+msgid "Member settings updated."
+msgstr "Lidinstellingen bijgewerkt."
+
+msgid "Invitations disabled for all members."
+msgstr "Uitnodigingen voor alle leden uitgeschakeld."
+
+msgid "Invitations enabled for all members."
+msgstr "Uitnodigingen voor alle leden ingeschakeld."
+
+msgid "Enter a first name, last name, and valid email address."
+msgstr "Vul een voornaam, achternaam en geldig e-mailadres in."
+
+msgid "Choose a valid CSV file to upload."
+msgstr "Kies een geldig CSV-bestand om te uploaden."
+
+msgid "The uploaded CSV file could not be read."
+msgstr "Het geüploade CSV-bestand kon niet worden gelezen."
+
+msgid "The CSV file is empty."
+msgstr "Het CSV-bestand is leeg."
+
+msgid "Time slot added."
+msgstr "Tijdslot toegevoegd."
+
+msgid "That date and time already exists or could not be saved."
+msgstr "Deze datum en tijd bestaan al of konden niet worden opgeslagen."
+
+msgid "Time slot removed."
+msgstr "Tijdslot verwijderd."
+
+msgid "A booked time slot cannot be removed."
+msgstr "Een geboekt tijdslot kan niet worden verwijderd."
+
+msgid "Enter a valid start and end time. The end must be after the start."
+msgstr "Vul een geldige begin- en eindtijd in. De eindtijd moet na de begintijd liggen."
+
+msgid "The requested change could not be completed."
+msgstr "De wijziging kon niet worden uitgevoerd."
+
+msgid "The subject and message are required, and the message must include [invite-link]."
+msgstr "Het onderwerp en bericht zijn verplicht. Het bericht moet [invite-link] bevatten."
+
+#, php-format
+msgid "CSV import complete: %1$d imported, %2$d skipped (invalid rows or existing email addresses)."
+msgstr "CSV-import voltooid: %1$d geïmporteerd, %2$d overgeslagen (ongeldige regels of bestaande e-mailadressen)."
+
+#, php-format
+msgid "Email results: %1$d sent, %2$d failed."
+msgstr "E-mailresultaat: %1$d verzonden, %2$d mislukt."
+
+msgid "You do not have permission to manage bookings."
+msgstr "U hebt geen toestemming om boekingen te beheren."
+
+msgid "Remove this item?"
+msgstr "Dit onderdeel verwijderen?"
