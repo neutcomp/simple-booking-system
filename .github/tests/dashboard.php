@@ -162,6 +162,9 @@ try {
     $wpdb->db->exec('DELETE FROM wp_sbs_slots WHERE id = 7');
 
     $page = schedule();
+    foreach (['is-empty' => 'No bookings', 'is-partial' => 'Partially booked', 'is-full' => 'Fully booked'] as $class => $label) {
+        check($page->query('//span[@class="sbs-status ' . $class . '" and text()="' . $label . '"]')->length === 1, 'Admin legend must explain the ' . $label . ' colour.');
+    }
     $empty_event = $page->query('//div[contains(concat(" ", normalize-space(@class), " "), " sbs-calendar-event ") and .//span[contains(text(), "0 of 4 places booked")]]')->item(0);
     $partial_event = $page->query('//div[contains(concat(" ", normalize-space(@class), " "), " sbs-calendar-event ") and .//span[contains(text(), "1 of 2 places booked")]]')->item(0);
     $full_event = $page->query('//div[contains(concat(" ", normalize-space(@class), " "), " sbs-calendar-event ") and .//span[contains(text(), "2 of 2 places booked")]]')->item(0);

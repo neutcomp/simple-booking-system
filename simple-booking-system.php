@@ -641,7 +641,7 @@ final class Simple_Booking_System
                 </section>
             </div>
             <h2><?php esc_html_e('Calendar and bookings', 'simple-booking-system'); ?></h2>
-            <p><span class="sbs-status sbs-available"><?php esc_html_e('Available', 'simple-booking-system'); ?></span> <span class="sbs-status sbs-booked"><?php esc_html_e('Booked', 'simple-booking-system'); ?></span></p>
+            <p><span class="sbs-status is-empty"><?php esc_html_e('No bookings', 'simple-booking-system'); ?></span> <span class="sbs-status is-partial"><?php esc_html_e('Partially booked', 'simple-booking-system'); ?></span> <span class="sbs-status is-full"><?php esc_html_e('Fully booked', 'simple-booking-system'); ?></span></p>
             <?php if (!$rows) : ?>
                 <p><?php esc_html_e('No time slots have been added. Click a date below to add one.', 'simple-booking-system'); ?></p>
             <?php endif; ?>

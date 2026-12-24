@@ -177,7 +177,17 @@
     border-radius: 3px;
 }
 
-.sbs-admin .sbs-status.sbs-available {
+.sbs-admin .sbs-status.is-empty {
+    color: #8d1717;
+    background: #fde4e4;
+}
+
+.sbs-admin .sbs-status.is-partial {
+    color: #8a4b00;
+    background: #ffedc2;
+}
+
+.sbs-admin .sbs-status.is-full {
     color: #155d32;
     background: #e3f4e9;
 }
@@ -187,8 +197,7 @@
     background: #eff6fa;
 }
 
-.sbs-admin .sbs-seat-status.is-booked,
-.sbs-admin .sbs-status.sbs-booked {
+.sbs-admin .sbs-seat-status.is-booked {
     color: #155d32;
     background: #e3f4e9;
 }

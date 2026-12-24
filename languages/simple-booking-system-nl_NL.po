@@ -228,6 +228,15 @@ msgstr "Beschikbaar"
 msgid "Booked"
 msgstr "Geboekt"
 
+msgid "No bookings"
+msgstr "Geen boekingen"
+
+msgid "Partially booked"
+msgstr "Gedeeltelijk geboekt"
+
+msgid "Fully booked"
+msgstr "Volgeboekt"
+
 msgid "No time slots have been added."
 msgstr "Er zijn nog geen tijdsloten toegevoegd."
 
