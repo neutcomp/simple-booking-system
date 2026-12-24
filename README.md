@@ -17,10 +17,10 @@ Each member receives a stable, individual invitation link. The token is stored a
 
 ## Admin dashboard
 
-Open **Bookings → Dashboard** to view:
+Open **Bookings → Dashboard** to view the sections below. The season selector defaults to the active season (or **All seasons** when none is active) and limits open bookings and booked hours to slots within the selected season. The list of members without bookings always covers all seasons.
 
 - **Open bookings:** future time slots with at least one unfilled place, ordered by start time. Each row shows the date/time in the WordPress site timezone and the number of open places out of the slot's capacity.
-- **Members by booked hours:** members with bookings, ranked by total duration from highest to lowest (displayed to two decimal places). Totals include all past and future bookings and each booked place counts toward its member's hours. Cancelled bookings and deleted slots do not count.
+- **Members by booked hours:** members with bookings, ranked by total duration from highest to lowest (displayed to two decimal places). Totals include past and future bookings and each booked place counts toward its member's hours. Cancelled bookings and deleted slots do not count.
 - **Members without bookings:** click **Show members without bookings** to load the alphabetical list, including members whose invitations are disabled. The list is not loaded or displayed by default; use **Hide members without bookings** to close it again.
 
 ## Shortcodes

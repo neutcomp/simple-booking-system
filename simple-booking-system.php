@@ -383,8 +383,19 @@ final class Simple_Booking_System
     {
         $this->require_capability();
         $show_unbooked = isset($_GET['sbs_show_unbooked']) && $_GET['sbs_show_unbooked'] === '1';
-        $data = $this->get_dashboard_data($show_unbooked);
+        global $wpdb;
+        $seasons = $this->get_seasons();
+        $seasons_failed = $wpdb->last_error !== '';
+        if ($seasons_failed) {
+            error_log('Simple Booking System could not load dashboard seasons: ' . $wpdb->last_error);
+        }
+        $active_id = (int) get_option('sbs_active_season');
+        $season = $this->find_season($seasons, absint($_GET['sbs_season'] ?? $active_id));
+        $data = $seasons_failed ? null : $this->get_dashboard_data($show_unbooked, $season);
         $dashboard_url = admin_url('admin.php?page=sbs-dashboard');
+        if (isset($_GET['sbs_season'])) {
+            $dashboard_url = add_query_arg('sbs_season', absint($_GET['sbs_season']), $dashboard_url);
+        }
         ?>
         <div class="wrap sbs-admin">
             <h1><?php esc_html_e('Booking dashboard', 'simple-booking-system'); ?></h1>
@@ -392,6 +403,23 @@ final class Simple_Booking_System
                 <div class="notice notice-error"><p><?php esc_html_e('The dashboard could not be loaded. Please try again.', 'simple-booking-system'); ?></p></div>
             <?php else : ?>
                 <p><a href="<?php echo esc_url(admin_url('admin.php?page=sbs-schedule')); ?>"><?php esc_html_e('Manage schedule', 'simple-booking-system'); ?></a></p>
+                <?php if ($seasons) : ?>
+                    <form class="sbs-inline-form" method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>">
+                        <input type="hidden" name="page" value="sbs-dashboard">
+                        <?php if ($show_unbooked) : ?>
+                            <input type="hidden" name="sbs_show_unbooked" value="1">
+                        <?php endif; ?>
+                        <label><?php esc_html_e('Season', 'simple-booking-system'); ?>
+                            <select name="sbs_season">
+                                <option value="0"><?php esc_html_e('All seasons', 'simple-booking-system'); ?></option>
+                                <?php foreach ($seasons as $option) : ?>
+                                    <option value="<?php echo esc_attr($option->id); ?>"<?php echo $season !== null && $season->id === $option->id ? ' selected' : ''; ?>><?php echo esc_html($this->season_option_label($option, $active_id)); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <button type="submit" class="button"><?php esc_html_e('Filter', 'simple-booking-system'); ?></button>
+                    </form>
+                <?php endif; ?>
                 <div class="sbs-admin-columns">
                     <section class="sbs-panel">
                         <h2><?php esc_html_e('Open bookings', 'simple-booking-system'); ?></h2>
@@ -412,12 +440,16 @@ final class Simple_Booking_System
                     </section>
                     <section class="sbs-panel">
                         <h2><?php esc_html_e('Members by booked hours', 'simple-booking-system'); ?></h2>
-                        <p><?php esc_html_e('All past and future bookings, highest total first. Cancelled bookings are excluded.', 'simple-booking-system'); ?></p>
+                        <p><?php echo $season === null
+                            ? esc_html__('All past and future bookings, highest total first. Cancelled bookings are excluded.', 'simple-booking-system')
+                            : esc_html__('Bookings in the selected season, highest total first. Cancelled bookings are excluded.', 'simple-booking-system'); ?></p>
                         <table class="widefat striped">
                             <thead><tr><th scope="col"><?php esc_html_e('Name', 'simple-booking-system'); ?></th><th scope="col"><?php esc_html_e('Booked hours', 'simple-booking-system'); ?></th></tr></thead>
                             <tbody>
                             <?php if (!$data['booked_members']) : ?>
-                                <tr><td colspan="2"><?php esc_html_e('No members have bookings yet.', 'simple-booking-system'); ?></td></tr>
+                                <tr><td colspan="2"><?php echo $season === null
+                                    ? esc_html__('No members have bookings yet.', 'simple-booking-system')
+                                    : esc_html__('No members have bookings in this season.', 'simple-booking-system'); ?></td></tr>
                             <?php else : foreach ($data['booked_members'] as $member) : ?>
                                 <tr>
                                     <td><?php echo esc_html(trim($member->first_name . ' ' . $member->last_name)); ?></td>
@@ -449,9 +481,17 @@ final class Simple_Booking_System
         <?php
     }
 
-    private function get_dashboard_data(bool $show_unbooked): ?array
+    private function get_dashboard_data(bool $show_unbooked, ?object $season): ?array
     {
         global $wpdb;
+
+        $open_filter = '';
+        $booked_filter = '';
+        if ($season !== null) {
+            [$from, $until] = $this->season_utc_range($season);
+            $open_filter = $wpdb->prepare('AND s.starts_at >= %s AND s.starts_at < %s', $from, $until);
+            $booked_filter = $wpdb->prepare('WHERE s.starts_at >= %s AND s.starts_at < %s', $from, $until);
+        }
 
         $queries = [
             'open_slots' => $wpdb->prepare(
@@ -459,7 +499,7 @@ final class Simple_Booking_System
                     s.people_needed - COUNT(b.id) AS open_places
                 FROM {$this->slots_table} s
                 LEFT JOIN {$this->bookings_table} b ON b.slot_id = s.id
-                WHERE s.starts_at > %s
+                WHERE s.starts_at > %s {$open_filter}
                 GROUP BY s.id, s.starts_at, s.ends_at, s.people_needed
                 HAVING COUNT(b.id) < s.people_needed
                 ORDER BY s.starts_at ASC, s.id ASC",
@@ -470,6 +510,7 @@ final class Simple_Booking_System
                 FROM {$this->members_table} m
                 INNER JOIN {$this->bookings_table} b ON b.member_id = m.id
                 INNER JOIN {$this->slots_table} s ON s.id = b.slot_id
+                {$booked_filter}
                 GROUP BY m.id, m.first_name, m.last_name
                 ORDER BY booked_seconds DESC, m.first_name ASC, m.last_name ASC, m.id ASC",
         ];
@@ -600,18 +641,27 @@ final class Simple_Booking_System
         return (array) $wpdb->get_results("SELECT id, title, start_date, end_date FROM {$this->seasons_table} ORDER BY start_date DESC, title ASC");
     }
 
+    private function find_season(array $seasons, int $id): ?object
+    {
+        foreach ($seasons as $season) {
+            if ((int) $season->id === $id) {
+                return $season;
+            }
+        }
+        return null;
+    }
+
+    private function season_option_label(object $season, int $active_id): string
+    {
+        $label = $season->title . ' (' . $this->format_date($season->start_date) . ' – ' . $this->format_date($season->end_date) . ')';
+        return (int) $season->id === $active_id ? $label . ' — ' . __('Active', 'simple-booking-system') : $label;
+    }
+
     // A single stored id guarantees that at most one season is active.
     private function get_active_season(): ?object
     {
         $active_id = (int) get_option('sbs_active_season');
-        if ($active_id) {
-            foreach ($this->get_seasons() as $season) {
-                if ((int) $season->id === $active_id) {
-                    return $season;
-                }
-            }
-        }
-        return null;
+        return $active_id ? $this->find_season($this->get_seasons(), $active_id) : null;
     }
 
     /** Returns the season's UTC start (inclusive) and end (exclusive). */
@@ -783,13 +833,7 @@ final class Simple_Booking_System
         $seasons = $this->get_seasons();
         $active_id = (int) get_option('sbs_active_season');
         $season_id = absint($_GET['sbs_season'] ?? $active_id);
-        $season = null;
-        foreach ($seasons as $candidate) {
-            if ((int) $candidate->id === $season_id) {
-                $season = $candidate;
-                break;
-            }
-        }
+        $season = $this->find_season($seasons, $season_id);
 
         $rows = [];
         $calendar = [];
@@ -865,7 +909,7 @@ final class Simple_Booking_System
                         <select required name="sbs_season">
                             <option value=""><?php esc_html_e('Select a season', 'simple-booking-system'); ?></option>
                             <?php foreach ($seasons as $option) : ?>
-                                <option value="<?php echo esc_attr($option->id); ?>"<?php echo $season !== null && $season->id === $option->id ? ' selected' : ''; ?>><?php echo esc_html($option->title . ' (' . $this->format_date($option->start_date) . ' – ' . $this->format_date($option->end_date) . ')' . ((int) $option->id === $active_id ? ' — ' . __('Active', 'simple-booking-system') : '')); ?></option>
+                                <option value="<?php echo esc_attr($option->id); ?>"<?php echo $season !== null && $season->id === $option->id ? ' selected' : ''; ?>                                ><?php echo esc_html($this->season_option_label($option, $active_id)); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </label>

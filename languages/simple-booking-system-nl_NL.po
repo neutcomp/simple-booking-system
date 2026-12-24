@@ -291,6 +291,18 @@ msgstr "Boekingen tonen"
 msgid "Season saved."
 msgstr "Seizoen opgeslagen."
 
+msgid "All seasons"
+msgstr "Alle seizoenen"
+
+msgid "Filter"
+msgstr "Filteren"
+
+msgid "Bookings in the selected season, highest total first. Cancelled bookings are excluded."
+msgstr "Boekingen in het gekozen seizoen, hoogste totaal eerst. Geannuleerde boekingen tellen niet mee."
+
+msgid "No members have bookings in this season."
+msgstr "Geen enkel lid heeft boekingen in dit seizoen."
+
 msgid "Season removed."
 msgstr "Seizoen verwijderd."
 

@@ -198,7 +198,7 @@ try {
     check($full_event !== null && strpos($full_event->getAttribute('class'), 'is-full') !== false, 'Fully booked admin slots must have the full status.');
 
     $page = dashboard();
-    check(count($wpdb->queries) === 2, 'Hidden no-bookings list must not be queried.');
+    check(count($wpdb->queries) === 3, 'Hidden no-bookings list must not be queried.');
     check(column($page, 1, 2) === ['1 of 3', '1 of 2', '4 of 4'], 'Open slots must be future-only, chronological, and exclude full slots.');
     check(column($page, 1, 1) === ['2030-03-30 13:00–14:30', '2030-03-31 01:30–04:30', '2030-04-01 12:00–13:00'], 'Open slot intervals must use the site timezone, including DST.');
     check(column($page, 2, 1) === ['Alex Runner', 'Bea <script>alert(1)</script>', 'Zero Start', 'Alex Runner'], 'Members must be ranked by duration and members sharing a name must stay separate.');
@@ -209,7 +209,7 @@ try {
     check($show_link !== null && strpos($show_link->getAttribute('href'), '#sbs-unbooked-members') !== false, 'Show link must load and target the no-bookings list.');
 
     $page = dashboard(['sbs_show_unbooked' => '1']);
-    check(count($wpdb->queries) === 3, 'Expanded list must be loaded on request.');
+    check(count($wpdb->queries) === 4, 'Expanded list must be loaded on request.');
     check(column($page, 3, 1) === ['Chris Nobody', 'Dana Cancelled', 'Erin Gone'], 'Unbooked members must include disabled invites, cancellations and deleted slots, alphabetically.');
     check($page->query('//a[text()="Hide members without bookings" and not(contains(@href, "sbs_show_unbooked"))]')->length === 1, 'Hide link must return to the collapsed dashboard.');
 
@@ -223,13 +223,13 @@ try {
     check($wpdb->queries === [], 'Unauthorized requests must not query dashboard data.');
     $allowed = true;
 
-    foreach ([1, 2, 3] as $fail_at) {
+    foreach ([1, 2, 3, 4] as $fail_at) {
         $wpdb->fail_at = $fail_at;
         $page = dashboard(['sbs_show_unbooked' => '1']);
         check($page->query('//div[contains(@class, "notice-error")]')->length === 1, 'Every query error must show a failure notice.');
         check($page->query('//table')->length === 0, 'Query errors must not show empty or partial success-shaped data.');
     }
-    check(substr_count(file_get_contents($log), 'Simulated dashboard read failure') === 3, 'Every query failure must be logged.');
+    check(substr_count(file_get_contents($log), 'Simulated dashboard read failure') === 4, 'Every query failure must be logged.');
     $wpdb->fail_at = 0;
 
     $wpdb->db->exec('DELETE FROM wp_sbs_bookings');
@@ -268,6 +268,17 @@ try {
     check(substr_count($html, '<article') === 1 && strpos($html, 'May season') !== false, 'Members must only see the active season.');
     check(!$bookable->invoke($plugin, '2030-04-10 10:00:00') && $bookable->invoke($plugin, '2030-05-10 10:00:00'), 'Booking must be limited to the active season.');
     check(schedule()->query('//div[@class="sbs-admin-month"]')->length === 1, 'The schedule must open on the active season.');
+
+    $wpdb->db->exec('INSERT INTO wp_sbs_bookings VALUES (20, 1, 1, 1), (21, 2, 1, 1), (22, 2, 1, 2)');
+    $wpdb->db->exec('UPDATE wp_sbs_slots SET people_needed = 3');
+    $page = dashboard();
+    check(column($page, 1, 2) === ['1 of 3'] && column($page, 2, 2) === ['2,00'], 'The dashboard must default to the active season.');
+    $page = dashboard(['sbs_season' => '0']);
+    check(column($page, 1, 2) === ['2 of 3', '1 of 3'] && column($page, 2, 2) === ['3,00'], 'All seasons must remain selectable.');
+    $wpdb->db->exec("INSERT INTO wp_sbs_seasons VALUES (4, 'April season', '2030-04-01', '2030-04-30')");
+    $page = dashboard(['sbs_season' => '4']);
+    check(column($page, 1, 2) === ['2 of 3'] && column($page, 2, 2) === ['1,00'], 'The selected season must filter both dashboard tables.');
+    check($page->query('//a[contains(@href, "sbs_season=4") and contains(@href, "sbs_show_unbooked=1")]')->length === 1, 'Dashboard links must keep the selected season.');
 
     echo "PASS: dashboard availability, ranked hours, timezone/DST, lazy member list, escaping, capability checks, errors, empty states and disabled booking links.\n";
 } finally {
