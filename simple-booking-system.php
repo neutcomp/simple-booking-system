@@ -1,0 +1,857 @@
+<?php
+/**
+ * Plugin Name: Simple Booking System
+ * Description: Invite members to book exclusive time slots.
+ * Version: 1.0.0
+ * Requires at least: 6.0
+ * Requires PHP: 7.4
+ * Author: Simple Booking System
+ * Text Domain: simple-booking-system
+ */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class Simple_Booking_System
+{
+    private const CAPABILITY = 'manage_simple_bookings';
+    private const VERSION = '1.0.0';
+
+    private string $members_table;
+    private string $slots_table;
+    private string $bookings_table;
+
+    public function __construct()
+    {
+        global $wpdb;
+
+        $this->members_table = $wpdb->prefix . 'sbs_members';
+        $this->slots_table = $wpdb->prefix . 'sbs_slots';
+        $this->bookings_table = $wpdb->prefix . 'sbs_bookings';
+
+        add_action('admin_menu', [$this, 'register_admin_menu']);
+        add_action('admin_enqueue_scripts', [$this, 'enqueue_admin_assets']);
+        add_action('wp_enqueue_scripts', [$this, 'enqueue_frontend_assets']);
+        add_action('template_redirect', [$this, 'prevent_invite_page_caching']);
+        add_shortcode('sbs_booking_calendar', [$this, 'booking_calendar_shortcode']);
+        add_shortcode('sbs_booked_dates', [$this, 'booked_dates_shortcode']);
+
+        add_action('admin_post_sbs_save_member', [$this, 'save_member']);
+        add_action('admin_post_sbs_import_csv', [$this, 'import_csv']);
+        add_action('admin_post_sbs_delete_member', [$this, 'delete_member']);
+        add_action('admin_post_sbs_toggle_member', [$this, 'toggle_member']);
+        add_action('admin_post_sbs_add_slot', [$this, 'add_slot']);
+        add_action('admin_post_sbs_delete_slot', [$this, 'delete_slot']);
+        add_action('admin_post_sbs_send_mail', [$this, 'send_member_mail']);
+        add_action('admin_post_sbs_book', [$this, 'book_slot']);
+        add_action('admin_post_nopriv_sbs_book', [$this, 'book_slot']);
+    }
+
+    public static function activate(): void
+    {
+        global $wpdb;
+
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+        $charset_collate = $wpdb->get_charset_collate();
+        $members = $wpdb->prefix . 'sbs_members';
+        $slots = $wpdb->prefix . 'sbs_slots';
+        $bookings = $wpdb->prefix . 'sbs_bookings';
+
+        dbDelta("CREATE TABLE {$members} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            first_name varchar(100) NOT NULL,
+            last_name varchar(100) NOT NULL,
+            email varchar(190) NOT NULL,
+            invite_token_hash char(64) DEFAULT NULL,
+            invite_token_encrypted text DEFAULT NULL,
+            invite_disabled tinyint(1) NOT NULL DEFAULT 0,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY email (email),
+            UNIQUE KEY invite_token_hash (invite_token_hash)
+        ) {$charset_collate};");
+
+        dbDelta("CREATE TABLE {$slots} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            starts_at datetime NOT NULL,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY starts_at (starts_at)
+        ) {$charset_collate};");
+
+        dbDelta("CREATE TABLE {$bookings} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            slot_id bigint(20) unsigned NOT NULL,
+            member_id bigint(20) unsigned NOT NULL,
+            booked_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY slot_id (slot_id),
+            KEY member_id (member_id)
+        ) {$charset_collate};");
+
+        foreach (['administrator', 'editor'] as $role_name) {
+            $role = get_role($role_name);
+            if ($role) {
+                $role->add_cap(self::CAPABILITY);
+            }
+        }
+
+        if (!get_option('sbs_invite_page_id')) {
+            $page_id = wp_insert_post([
+                'post_title' => __('Member booking', 'simple-booking-system'),
+                'post_name' => 'member-booking',
+                'post_status' => 'publish',
+                'post_type' => 'page',
+                'post_content' => '[sbs_booking_calendar]',
+            ]);
+
+            if (!is_wp_error($page_id)) {
+                update_option('sbs_invite_page_id', (int) $page_id);
+            }
+        }
+
+        update_option('sbs_version', self::VERSION);
+    }
+
+    public function register_admin_menu(): void
+    {
+        add_menu_page(
+            __('Bookings', 'simple-booking-system'),
+            __('Bookings', 'simple-booking-system'),
+            self::CAPABILITY,
+            'simple-booking-system',
+            [$this, 'render_members_page'],
+            'dashicons-calendar-alt'
+        );
+
+        add_submenu_page('simple-booking-system', __('Members', 'simple-booking-system'), __('Members', 'simple-booking-system'), self::CAPABILITY, 'simple-booking-system', [$this, 'render_members_page']);
+        add_submenu_page('simple-booking-system', __('Schedule', 'simple-booking-system'), __('Schedule', 'simple-booking-system'), self::CAPABILITY, 'sbs-schedule', [$this, 'render_schedule_page']);
+        add_submenu_page('simple-booking-system', __('Email members', 'simple-booking-system'), __('Email members', 'simple-booking-system'), self::CAPABILITY, 'sbs-email', [$this, 'render_email_page']);
+    }
+
+    public function enqueue_admin_assets(string $hook): void
+    {
+        if (strpos($hook, 'simple-booking-system') === false && strpos($hook, 'sbs-schedule') === false && strpos($hook, 'sbs-email') === false) {
+            return;
+        }
+        wp_enqueue_style('sbs-booking', plugin_dir_url(__FILE__) . 'assets/booking.css', [], self::VERSION);
+    }
+
+    public function enqueue_frontend_assets(): void
+    {
+        global $post;
+
+        if (!$post instanceof WP_Post || (!has_shortcode($post->post_content, 'sbs_booking_calendar') && !has_shortcode($post->post_content, 'sbs_booked_dates'))) {
+            return;
+        }
+
+        wp_enqueue_style('sbs-booking', plugin_dir_url(__FILE__) . 'assets/booking.css', [], self::VERSION);
+        wp_enqueue_script('sbs-booking', plugin_dir_url(__FILE__) . 'assets/booking.js', [], self::VERSION, true);
+    }
+
+    public function prevent_invite_page_caching(): void
+    {
+        $token = sanitize_text_field(wp_unslash($_GET['invite'] ?? ''));
+        if ($this->find_member_by_token($token)) {
+            if (!defined('DONOTCACHEPAGE')) {
+                define('DONOTCACHEPAGE', true);
+            }
+            nocache_headers();
+            header('Referrer-Policy: no-referrer');
+        }
+    }
+
+    public function render_members_page(): void
+    {
+        $this->require_capability();
+        global $wpdb;
+        $members = $wpdb->get_results("SELECT * FROM {$this->members_table} ORDER BY first_name, last_name");
+        ?>
+        <div class="wrap sbs-admin">
+            <h1><?php esc_html_e('Members', 'simple-booking-system'); ?></h1>
+            <?php $this->render_notice(); ?>
+            <div class="sbs-admin-columns">
+                <section class="sbs-panel">
+                    <h2><?php esc_html_e('Add a member', 'simple-booking-system'); ?></h2>
+                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                        <input type="hidden" name="action" value="sbs_save_member">
+                        <?php wp_nonce_field('sbs_save_member'); ?>
+                        <p><label><?php esc_html_e('First name', 'simple-booking-system'); ?><br><input required name="first_name" type="text" class="regular-text" maxlength="100"></label></p>
+                        <p><label><?php esc_html_e('Last name', 'simple-booking-system'); ?><br><input required name="last_name" type="text" class="regular-text" maxlength="100"></label></p>
+                        <p><label><?php esc_html_e('Email', 'simple-booking-system'); ?><br><input required name="email" type="email" class="regular-text" maxlength="190"></label></p>
+                        <?php submit_button(__('Add member', 'simple-booking-system')); ?>
+                    </form>
+                </section>
+                <section class="sbs-panel">
+                    <h2><?php esc_html_e('Import members from CSV', 'simple-booking-system'); ?></h2>
+                    <p><?php esc_html_e('Use columns firstname, lastname, email. A header row is optional.', 'simple-booking-system'); ?></p>
+                    <form method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                        <input type="hidden" name="action" value="sbs_import_csv">
+                        <?php wp_nonce_field('sbs_import_csv'); ?>
+                        <p><input required type="file" name="members_csv" accept=".csv,text/csv"></p>
+                        <?php submit_button(__('Import CSV', 'simple-booking-system')); ?>
+                    </form>
+                </section>
+            </div>
+            <h2><?php esc_html_e('Member list', 'simple-booking-system'); ?></h2>
+            <table class="widefat striped">
+                <thead><tr><th><?php esc_html_e('Name', 'simple-booking-system'); ?></th><th><?php esc_html_e('Email', 'simple-booking-system'); ?></th><th><?php esc_html_e('Invitations', 'simple-booking-system'); ?></th><th><?php esc_html_e('Actions', 'simple-booking-system'); ?></th></tr></thead>
+                <tbody>
+                <?php if (!$members) : ?>
+                    <tr><td colspan="4"><?php esc_html_e('No members yet.', 'simple-booking-system'); ?></td></tr>
+                <?php else : foreach ($members as $member) : ?>
+                    <tr>
+                        <td><?php echo esc_html($member->first_name . ' ' . $member->last_name); ?></td>
+                        <td><?php echo esc_html($member->email); ?></td>
+                        <td><?php echo $member->invite_disabled ? esc_html__('Disabled', 'simple-booking-system') : esc_html__('Enabled', 'simple-booking-system'); ?></td>
+                        <td class="sbs-actions">
+                            <?php $this->admin_action_form('sbs_toggle_member', $member->id, $member->invite_disabled ? __('Enable invites', 'simple-booking-system') : __('Disable invites', 'simple-booking-system')); ?>
+                            <?php $this->admin_action_form('sbs_delete_member', $member->id, __('Remove', 'simple-booking-system'), 'delete'); ?>
+                        </td>
+                    </tr>
+                <?php endforeach; endif; ?>
+                </tbody>
+            </table>
+        </div>
+        <?php
+    }
+
+    public function render_schedule_page(): void
+    {
+        $this->require_capability();
+        global $wpdb;
+        $rows = $wpdb->get_results(
+            "SELECT s.id, s.starts_at, b.member_id, m.first_name, m.last_name, m.email
+            FROM {$this->slots_table} s
+            LEFT JOIN {$this->bookings_table} b ON b.slot_id = s.id
+            LEFT JOIN {$this->members_table} m ON m.id = b.member_id
+            ORDER BY s.starts_at ASC"
+        );
+        $calendar = [];
+        foreach ($rows as $row) {
+            $timestamp = strtotime($row->starts_at . ' UTC');
+            $date = wp_date('Y-m-d', $timestamp);
+            $month_key = substr($date, 0, 7);
+            $calendar[$month_key]['label'] = wp_date('F Y', $timestamp);
+            $calendar[$month_key]['days'][$date][] = $row;
+        }
+        ?>
+        <div class="wrap sbs-admin">
+            <h1><?php esc_html_e('Schedule', 'simple-booking-system'); ?></h1>
+            <?php $this->render_notice(); ?>
+            <section class="sbs-panel">
+                <h2><?php esc_html_e('Add a time slot', 'simple-booking-system'); ?></h2>
+                <form class="sbs-inline-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <input type="hidden" name="action" value="sbs_add_slot">
+                    <?php wp_nonce_field('sbs_add_slot'); ?>
+                    <label><?php esc_html_e('Date and time', 'simple-booking-system'); ?> <input required type="datetime-local" name="starts_at"></label>
+                    <?php submit_button(__('Add slot', 'simple-booking-system'), 'primary', 'submit', false); ?>
+                </form>
+            </section>
+            <h2><?php esc_html_e('Calendar and bookings', 'simple-booking-system'); ?></h2>
+            <p><span class="sbs-status sbs-available"><?php esc_html_e('Available', 'simple-booking-system'); ?></span> <span class="sbs-status sbs-booked"><?php esc_html_e('Booked', 'simple-booking-system'); ?></span></p>
+            <?php if (!$rows) : ?>
+                <p><?php esc_html_e('No time slots have been added.', 'simple-booking-system'); ?></p>
+            <?php else : ?>
+                <?php foreach ($calendar as $month_key => $month) :
+                    $month_start = DateTimeImmutable::createFromFormat('!Y-m-d', $month_key . '-01', wp_timezone());
+                    $days_in_month = (int) $month_start->format('t');
+                    $first_weekday = (int) $month_start->format('N');
+                    ?>
+                    <section class="sbs-admin-month">
+                        <h3><?php echo esc_html($month['label']); ?></h3>
+                        <div class="sbs-admin-calendar-grid">
+                            <?php foreach ([
+                                __('Mon', 'simple-booking-system'), __('Tue', 'simple-booking-system'),
+                                __('Wed', 'simple-booking-system'), __('Thu', 'simple-booking-system'),
+                                __('Fri', 'simple-booking-system'), __('Sat', 'simple-booking-system'),
+                                __('Sun', 'simple-booking-system'),
+                            ] as $weekday) : ?>
+                                <div class="sbs-calendar-weekday"><?php echo esc_html($weekday); ?></div>
+                            <?php endforeach; ?>
+                            <?php for ($blank = 1; $blank < $first_weekday; $blank++) : ?>
+                                <div class="sbs-calendar-day is-empty" aria-hidden="true"></div>
+                            <?php endfor; ?>
+                            <?php for ($day_number = 1; $day_number <= $days_in_month; $day_number++) :
+                                $date = sprintf('%s-%02d', $month_key, $day_number);
+                                ?>
+                                <div class="sbs-calendar-day">
+                                    <strong><?php echo esc_html((string) $day_number); ?></strong>
+                                    <?php foreach ($month['days'][$date] ?? [] as $row) : ?>
+                                        <div class="sbs-calendar-event <?php echo $row->member_id ? 'is-booked' : 'is-available'; ?>">
+                                            <span><?php echo esc_html(wp_date(get_option('time_format'), strtotime($row->starts_at . ' UTC'))); ?></span>
+                                            <?php if ($row->member_id) : ?>
+                                                <span><?php echo esc_html(trim($row->first_name . ' ' . $row->last_name)); ?></span>
+                                                <span class="sbs-calendar-email"><?php echo esc_html($row->email); ?></span>
+                                            <?php else : ?>
+                                                <span><?php esc_html_e('Available', 'simple-booking-system'); ?></span>
+                                                <?php $this->admin_action_form('sbs_delete_slot', $row->id, __('Remove', 'simple-booking-system'), 'delete'); ?>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endfor; ?>
+                        </div>
+                    </section>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        </div>
+        <?php
+    }
+
+    public function render_email_page(): void
+    {
+        $this->require_capability();
+        $subject = get_option('sbs_email_subject', __('Book your preferred time', 'simple-booking-system'));
+        $body = get_option('sbs_email_body', __("Hello [first-name],\n\nPlease choose one or more available times using your personal booking link:\n\n[invite-link]\n\nWe look forward to seeing you.", 'simple-booking-system'));
+        ?>
+        <div class="wrap sbs-admin">
+            <h1><?php esc_html_e('Email members', 'simple-booking-system'); ?></h1>
+            <?php $this->render_notice(); ?>
+            <p><?php esc_html_e('The message is sent to every member whose invitations are enabled. The invite link is unique to each member and can be reused to book more than one slot.', 'simple-booking-system'); ?></p>
+            <section class="sbs-panel sbs-mail-panel">
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <input type="hidden" name="action" value="sbs_send_mail">
+                    <?php wp_nonce_field('sbs_send_mail'); ?>
+                    <p><label for="sbs-subject"><strong><?php esc_html_e('Subject', 'simple-booking-system'); ?></strong></label><br><input id="sbs-subject" class="large-text" required maxlength="200" name="subject" value="<?php echo esc_attr($subject); ?>"></p>
+                    <p><label for="sbs-body"><strong><?php esc_html_e('Message', 'simple-booking-system'); ?></strong></label><br><textarea id="sbs-body" class="large-text" rows="12" required name="body"><?php echo esc_textarea($body); ?></textarea></p>
+                    <p><?php esc_html_e('Available placeholders: [invite-link], [first-name], [last-name], [full-name].', 'simple-booking-system'); ?></p>
+                    <?php submit_button(__('Save message and send to active members', 'simple-booking-system')); ?>
+                </form>
+            </section>
+        </div>
+        <?php
+    }
+
+    public function save_member(): void
+    {
+        $this->verify_admin_action('sbs_save_member');
+        global $wpdb;
+
+        $first_name = sanitize_text_field(wp_unslash($_POST['first_name'] ?? ''));
+        $last_name = sanitize_text_field(wp_unslash($_POST['last_name'] ?? ''));
+        $email = sanitize_email(wp_unslash($_POST['email'] ?? ''));
+        if ($first_name === '' || $last_name === '' || !is_email($email)) {
+            $this->redirect_admin('simple-booking-system', 'invalid_member');
+        }
+
+        $result = $wpdb->insert($this->members_table, [
+            'first_name' => $first_name,
+            'last_name' => $last_name,
+            'email' => $email,
+            'created_at' => current_time('mysql', true),
+        ], ['%s', '%s', '%s', '%s']);
+
+        $this->redirect_admin('simple-booking-system', $result ? 'member_added' : 'member_exists');
+    }
+
+    public function import_csv(): void
+    {
+        $this->verify_admin_action('sbs_import_csv');
+        if (empty($_FILES['members_csv']['tmp_name']) || !is_uploaded_file($_FILES['members_csv']['tmp_name'])) {
+            $this->redirect_admin('simple-booking-system', 'csv_upload_failed');
+        }
+
+        $handle = fopen($_FILES['members_csv']['tmp_name'], 'r');
+        if (!$handle) {
+            $this->redirect_admin('simple-booking-system', 'csv_read_failed');
+        }
+
+        $first_row = fgetcsv($handle);
+        if ($first_row === false) {
+            fclose($handle);
+            $this->redirect_admin('simple-booking-system', 'csv_empty');
+        }
+
+        $normalized = array_map(static fn($value) => strtolower(trim((string) $value)), $first_row);
+        $normalized[0] = preg_replace('/^\xEF\xBB\xBF/', '', $normalized[0]);
+        $has_header = in_array('email', $normalized, true)
+            && (in_array('firstname', $normalized, true) || in_array('first_name', $normalized, true));
+
+        if ($has_header) {
+            $first_index = $this->header_index($normalized, ['firstname', 'first_name']);
+            $last_index = $this->header_index($normalized, ['lastname', 'last_name']);
+            $email_index = $this->header_index($normalized, ['email']);
+        } else {
+            $first_index = 0;
+            $last_index = 1;
+            $email_index = 2;
+        }
+
+        global $wpdb;
+        $imported = 0;
+        $skipped = 0;
+        $pending_row = $has_header ? null : $first_row;
+        while (true) {
+            if ($pending_row !== null) {
+                $row = $pending_row;
+                $pending_row = null;
+            } else {
+                $row = fgetcsv($handle);
+            }
+            if ($row === false) {
+                break;
+            }
+            if (!is_array($row) || !isset($row[$first_index], $row[$last_index], $row[$email_index])) {
+                $skipped++;
+                continue;
+            }
+
+            $first_name = sanitize_text_field(trim((string) $row[$first_index]));
+            $last_name = sanitize_text_field(trim((string) $row[$last_index]));
+            $email = sanitize_email(trim((string) $row[$email_index]));
+            if ($first_name === '' || $last_name === '' || !is_email($email)) {
+                $skipped++;
+                continue;
+            }
+
+            $existing_id = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->members_table} WHERE email = %s", $email));
+            if ($existing_id) {
+                $updated = $wpdb->update($this->members_table, ['first_name' => $first_name, 'last_name' => $last_name], ['id' => $existing_id], ['%s', '%s'], ['%d']);
+                $updated !== false ? $imported++ : $skipped++;
+            } else {
+                $inserted = $wpdb->insert($this->members_table, [
+                    'first_name' => $first_name,
+                    'last_name' => $last_name,
+                    'email' => $email,
+                    'created_at' => current_time('mysql', true),
+                ], ['%s', '%s', '%s', '%s']);
+                $inserted ? $imported++ : $skipped++;
+            }
+        }
+        fclose($handle);
+
+        $this->redirect_admin('simple-booking-system', 'csv_imported', ['count' => $imported, 'skipped' => $skipped]);
+    }
+
+    public function delete_member(): void
+    {
+        $id = $this->verify_admin_action('sbs_delete_member');
+        global $wpdb;
+        $wpdb->delete($this->bookings_table, ['member_id' => $id], ['%d']);
+        $deleted = $wpdb->delete($this->members_table, ['id' => $id], ['%d']);
+        $this->redirect_admin('simple-booking-system', $deleted ? 'member_removed' : 'action_failed');
+    }
+
+    public function toggle_member(): void
+    {
+        $id = $this->verify_admin_action('sbs_toggle_member');
+        global $wpdb;
+        $updated = $wpdb->query($wpdb->prepare(
+            "UPDATE {$this->members_table} SET invite_disabled = IF(invite_disabled = 1, 0, 1) WHERE id = %d",
+            $id
+        ));
+        $this->redirect_admin('simple-booking-system', $updated === false ? 'action_failed' : 'member_updated');
+    }
+
+    public function add_slot(): void
+    {
+        $this->verify_admin_action('sbs_add_slot');
+        $local_value = sanitize_text_field(wp_unslash($_POST['starts_at'] ?? ''));
+        $local = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $local_value, wp_timezone());
+        if (!$local || $local->format('Y-m-d\TH:i') !== $local_value) {
+            $this->redirect_admin('sbs-schedule', 'invalid_datetime');
+        }
+
+        global $wpdb;
+        $result = $wpdb->insert($this->slots_table, [
+            'starts_at' => $local->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
+            'created_at' => current_time('mysql', true),
+        ], ['%s', '%s']);
+        $this->redirect_admin('sbs-schedule', $result ? 'slot_added' : 'slot_exists');
+    }
+
+    public function delete_slot(): void
+    {
+        $id = $this->verify_admin_action('sbs_delete_slot');
+        global $wpdb;
+        $is_booked = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->bookings_table} WHERE slot_id = %d", $id));
+        if ($is_booked) {
+            $this->redirect_admin('sbs-schedule', 'slot_is_booked');
+        }
+        $deleted = $wpdb->delete($this->slots_table, ['id' => $id], ['%d']);
+        $this->redirect_admin('sbs-schedule', $deleted ? 'slot_removed' : 'action_failed');
+    }
+
+    public function send_member_mail(): void
+    {
+        $this->verify_admin_action('sbs_send_mail');
+        global $wpdb;
+
+        $subject = sanitize_text_field(wp_unslash($_POST['subject'] ?? ''));
+        $body = sanitize_textarea_field(wp_unslash($_POST['body'] ?? ''));
+        if ($subject === '' || $body === '' || strpos($body, '[invite-link]') === false) {
+            update_option('sbs_email_subject', $subject);
+            update_option('sbs_email_body', $body);
+            $this->redirect_admin('sbs-email', 'email_needs_invite');
+        }
+        update_option('sbs_email_subject', $subject);
+        update_option('sbs_email_body', $body);
+
+        $members = $wpdb->get_results("SELECT * FROM {$this->members_table} WHERE invite_disabled = 0 ORDER BY id");
+        $sent = 0;
+        $failed = 0;
+        foreach ($members as $member) {
+            $token = $this->get_or_create_invite_token($member);
+            if (!$token) {
+                $failed++;
+                continue;
+            }
+            $message = strtr($body, [
+                '[invite-link]' => $this->get_invite_url($token),
+                '[first-name]' => $member->first_name,
+                '[last-name]' => $member->last_name,
+                '[full-name]' => trim($member->first_name . ' ' . $member->last_name),
+            ]);
+            if (wp_mail($member->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8'])) {
+                $sent++;
+            } else {
+                $failed++;
+            }
+        }
+
+        $this->redirect_admin('sbs-email', 'email_sent', ['sent' => $sent, 'failed' => $failed]);
+    }
+
+    public function book_slot(): void
+    {
+        $token = sanitize_text_field(wp_unslash($_POST['invite_token'] ?? ''));
+        $slot_id = absint($_POST['slot_id'] ?? 0);
+        $nonce = sanitize_text_field(wp_unslash($_POST['_sbs_nonce'] ?? ''));
+        $member = $this->find_member_by_token($token);
+        if (!$member || !$slot_id || !wp_verify_nonce($nonce, 'sbs_book_' . $slot_id)) {
+            $this->redirect_invite($token, 'invalid_link');
+        }
+
+        global $wpdb;
+        $slot = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$this->slots_table} WHERE id = %d", $slot_id));
+        if (!$slot || strtotime($slot->starts_at . ' UTC') <= time()) {
+            $this->redirect_invite($token, 'slot_unavailable');
+        }
+
+        $inserted = $wpdb->insert($this->bookings_table, [
+            'slot_id' => $slot_id,
+            'member_id' => $member->id,
+            'booked_at' => current_time('mysql', true),
+        ], ['%d', '%d', '%s']);
+        if (!$inserted) {
+            $already_booked = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->bookings_table} WHERE slot_id = %d", $slot_id));
+            $this->redirect_invite($token, $already_booked ? 'slot_unavailable' : 'booking_failed');
+        }
+
+        $date = $this->format_datetime($slot->starts_at);
+        $subject = sprintf(__('Booking confirmed: %s', 'simple-booking-system'), $date);
+        $message = sprintf(
+            __("Hello %s,\n\nYour booking is confirmed for %s.\n\nThank you.", 'simple-booking-system'),
+            $member->first_name,
+            $date
+        );
+        $mail_sent = wp_mail($member->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8']);
+        $this->redirect_invite($token, $mail_sent ? 'booking_confirmed' : 'booking_email_failed');
+    }
+
+    public function booking_calendar_shortcode(): string
+    {
+        $token = sanitize_text_field(wp_unslash($_GET['invite'] ?? ''));
+        $member = $this->find_member_by_token($token);
+        if (!$member) {
+            return '<div class="sbs-message sbs-error">' . esc_html__('This booking link is invalid. Please use the personal link in your invitation email.', 'simple-booking-system') . '</div>';
+        }
+        global $wpdb;
+        $rows = $wpdb->get_results(
+            "SELECT s.id, s.starts_at, b.member_id
+            FROM {$this->slots_table} s
+            LEFT JOIN {$this->bookings_table} b ON b.slot_id = s.id
+            WHERE s.starts_at >= UTC_TIMESTAMP()
+            ORDER BY s.starts_at ASC"
+        );
+        $months = [];
+        foreach ($rows as $row) {
+            $timestamp = strtotime($row->starts_at . ' UTC');
+            $month_key = wp_date('Y-m', $timestamp);
+            $months[$month_key]['label'] = wp_date('F Y', $timestamp);
+            $months[$month_key]['slots'][] = $row;
+        }
+
+        ob_start();
+        ?>
+        <div class="sbs-calendar">
+            <?php $this->render_frontend_notice(); ?>
+            <h2><?php echo esc_html(sprintf(__('Welcome, %s', 'simple-booking-system'), $member->first_name)); ?></h2>
+            <p><?php esc_html_e('Choose any number of available time slots. Each slot can only be booked once.', 'simple-booking-system'); ?></p>
+            <?php if (!$months) : ?>
+                <p class="sbs-message"><?php esc_html_e('There are no upcoming time slots available right now.', 'simple-booking-system'); ?></p>
+            <?php else : ?>
+                <div class="sbs-month-nav" aria-label="<?php esc_attr_e('Calendar months', 'simple-booking-system'); ?>">
+                    <button type="button" class="sbs-month-prev" aria-label="<?php esc_attr_e('Previous month', 'simple-booking-system'); ?>">&larr;</button>
+                    <strong class="sbs-month-current"></strong>
+                    <button type="button" class="sbs-month-next" aria-label="<?php esc_attr_e('Next month', 'simple-booking-system'); ?>">&rarr;</button>
+                </div>
+                <?php foreach ($months as $month_key => $month) : ?>
+                    <section class="sbs-month" data-month="<?php echo esc_attr($month_key); ?>" data-label="<?php echo esc_attr($month['label']); ?>">
+                        <h3><?php echo esc_html($month['label']); ?></h3>
+                        <div class="sbs-slot-list">
+                        <?php foreach ($month['slots'] as $row) : ?>
+                            <article class="sbs-slot-card <?php echo $row->member_id ? 'is-booked' : 'is-available'; ?>">
+                                <strong><?php echo esc_html($this->format_datetime($row->starts_at)); ?></strong>
+                                <?php if ($row->member_id) : ?>
+                                    <span class="sbs-status sbs-booked"><?php esc_html_e('Booked', 'simple-booking-system'); ?></span>
+                                <?php else : ?>
+                                    <span class="sbs-status sbs-available"><?php esc_html_e('Available', 'simple-booking-system'); ?></span>
+                                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                        <input type="hidden" name="action" value="sbs_book">
+                                        <input type="hidden" name="invite_token" value="<?php echo esc_attr($token); ?>">
+                                        <input type="hidden" name="slot_id" value="<?php echo esc_attr($row->id); ?>">
+                                        <?php wp_nonce_field('sbs_book_' . $row->id, '_sbs_nonce'); ?>
+                                        <button type="submit" class="sbs-book-button"><?php esc_html_e('Book this time', 'simple-booking-system'); ?></button>
+                                    </form>
+                                <?php endif; ?>
+                            </article>
+                        <?php endforeach; ?>
+                        </div>
+                    </section>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        </div>
+        <?php
+        return (string) ob_get_clean();
+    }
+
+    public function booked_dates_shortcode(): string
+    {
+        global $wpdb;
+        $rows = $wpdb->get_results(
+            "SELECT s.starts_at, m.id AS member_id, m.first_name, m.last_name
+            FROM {$this->bookings_table} b
+            INNER JOIN {$this->slots_table} s ON s.id = b.slot_id
+            INNER JOIN {$this->members_table} m ON m.id = b.member_id
+            ORDER BY s.starts_at ASC"
+        );
+
+        $first_names = [];
+        $members = $wpdb->get_results("SELECT first_name FROM {$this->members_table}");
+        foreach ($members as $member) {
+            $key = function_exists('mb_strtolower') ? mb_strtolower($member->first_name) : strtolower($member->first_name);
+            $first_names[$key] = ($first_names[$key] ?? 0) + 1;
+        }
+
+        ob_start();
+        if (!$rows) {
+            echo '<p class="sbs-booked-dates-empty">' . esc_html__('No bookings yet.', 'simple-booking-system') . '</p>';
+        } else {
+            echo '<ul class="sbs-booked-dates">';
+            foreach ($rows as $row) {
+                $key = function_exists('mb_strtolower') ? mb_strtolower($row->first_name) : strtolower($row->first_name);
+                $name = $row->first_name;
+                if ($first_names[$key] > 1) {
+                    $initial = function_exists('mb_substr') ? mb_substr($row->last_name, 0, 1) : substr($row->last_name, 0, 1);
+                    $name .= ' ' . (function_exists('mb_strtoupper') ? mb_strtoupper($initial) : strtoupper($initial));
+                }
+                echo '<li><time>' . esc_html($this->format_datetime($row->starts_at)) . '</time> — ' . esc_html($name) . '</li>';
+            }
+            echo '</ul>';
+        }
+        return (string) ob_get_clean();
+    }
+
+    private function find_member_by_token(string $token)
+    {
+        if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
+            return null;
+        }
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$this->members_table} WHERE invite_token_hash = %s",
+            hash('sha256', $token)
+        ));
+    }
+
+    private function get_or_create_invite_token(object $member): ?string
+    {
+        if (!empty($member->invite_token_hash)) {
+            return $this->decrypt_invite_token((string) $member->invite_token_encrypted, (string) $member->invite_token_hash);
+        }
+
+        global $wpdb;
+        $token = bin2hex(random_bytes(32));
+        $encrypted = $this->encrypt_invite_token($token);
+        if ($encrypted === null) {
+            return null;
+        }
+        $updated = $wpdb->update(
+            $this->members_table,
+            [
+                'invite_token_hash' => hash('sha256', $token),
+                'invite_token_encrypted' => $encrypted,
+            ],
+            ['id' => $member->id, 'invite_token_hash' => null],
+            ['%s', '%s'],
+            ['%d', '%s']
+        );
+        if ($updated === false || $updated === 0) {
+            $fresh = $wpdb->get_row($wpdb->prepare("SELECT invite_token_hash, invite_token_encrypted FROM {$this->members_table} WHERE id = %d", $member->id));
+            if ($fresh && hash_equals((string) $fresh->invite_token_hash, hash('sha256', $token))) {
+                return $token;
+            }
+            return $fresh ? $this->decrypt_invite_token((string) $fresh->invite_token_encrypted, (string) $fresh->invite_token_hash) : null;
+        }
+        return $token;
+    }
+
+    private function encrypt_invite_token(string $token): ?string
+    {
+        if (!function_exists('openssl_encrypt')) {
+            return null;
+        }
+
+        $iv = random_bytes(16);
+        $key = hash('sha256', wp_salt('auth'), true);
+        $ciphertext = openssl_encrypt($token, 'aes-256-cbc', $key, OPENSSL_RAW_DATA, $iv);
+        return $ciphertext === false ? null : base64_encode($iv . $ciphertext);
+    }
+
+    private function decrypt_invite_token(string $encrypted, string $expected_hash): ?string
+    {
+        if ($encrypted === '' || !function_exists('openssl_decrypt')) {
+            return null;
+        }
+
+        $decoded = base64_decode($encrypted, true);
+        if ($decoded === false || strlen($decoded) < 17) {
+            return null;
+        }
+
+        $iv = substr($decoded, 0, 16);
+        $ciphertext = substr($decoded, 16);
+        $key = hash('sha256', wp_salt('auth'), true);
+        $token = openssl_decrypt($ciphertext, 'aes-256-cbc', $key, OPENSSL_RAW_DATA, $iv);
+        if (!is_string($token) || !hash_equals(hash('sha256', $token), $expected_hash)) {
+            return null;
+        }
+        return $token;
+    }
+
+    private function get_invite_url(string $token): string
+    {
+        $page_id = absint(get_option('sbs_invite_page_id'));
+        $url = $page_id ? get_permalink($page_id) : home_url('/');
+        return add_query_arg('invite', rawurlencode($token), $url);
+    }
+
+    private function redirect_invite(string $token, string $notice): void
+    {
+        wp_safe_redirect(add_query_arg('sbs_notice', $notice, $this->get_invite_url($token)));
+        exit;
+    }
+
+    private function format_datetime(string $utc_datetime): string
+    {
+        return wp_date(
+            get_option('date_format') . ' ' . get_option('time_format'),
+            strtotime($utc_datetime . ' UTC')
+        );
+    }
+
+    private function render_frontend_notice(): void
+    {
+        $notice = sanitize_key(wp_unslash($_GET['sbs_notice'] ?? ''));
+        $messages = [
+            'booking_confirmed' => [__('Your booking is confirmed. A confirmation email has been sent.', 'simple-booking-system'), 'success'],
+            'booking_email_failed' => [__('Your booking is confirmed, but the confirmation email could not be sent. Please contact the organizer.', 'simple-booking-system'), 'error'],
+            'slot_unavailable' => [__('That time is no longer available. Please choose another slot.', 'simple-booking-system'), 'error'],
+            'invalid_link' => [__('The booking link could not be verified.', 'simple-booking-system'), 'error'],
+            'booking_failed' => [__('We could not complete the booking. Please try again or contact the organizer.', 'simple-booking-system'), 'error'],
+        ];
+        if (isset($messages[$notice])) {
+            echo '<p class="sbs-message sbs-' . esc_attr($messages[$notice][1]) . '">' . esc_html($messages[$notice][0]) . '</p>';
+        }
+    }
+
+    private function render_notice(): void
+    {
+        $notice = sanitize_key(wp_unslash($_GET['sbs_notice'] ?? ''));
+        $messages = [
+            'member_added' => __('Member added.', 'simple-booking-system'),
+            'member_exists' => __('That email address already exists or could not be saved.', 'simple-booking-system'),
+            'member_removed' => __('Member and their bookings removed.', 'simple-booking-system'),
+            'member_updated' => __('Member settings updated.', 'simple-booking-system'),
+            'invalid_member' => __('Enter a first name, last name, and valid email address.', 'simple-booking-system'),
+            'csv_upload_failed' => __('Choose a valid CSV file to upload.', 'simple-booking-system'),
+            'csv_read_failed' => __('The uploaded CSV file could not be read.', 'simple-booking-system'),
+            'csv_empty' => __('The CSV file is empty.', 'simple-booking-system'),
+            'slot_added' => __('Time slot added.', 'simple-booking-system'),
+            'slot_exists' => __('That date and time already exists or could not be saved.', 'simple-booking-system'),
+            'slot_removed' => __('Time slot removed.', 'simple-booking-system'),
+            'slot_is_booked' => __('A booked time slot cannot be removed.', 'simple-booking-system'),
+            'invalid_datetime' => __('Enter a valid date and time.', 'simple-booking-system'),
+            'action_failed' => __('The requested change could not be completed.', 'simple-booking-system'),
+            'email_needs_invite' => __('The subject and message are required, and the message must include [invite-link].', 'simple-booking-system'),
+        ];
+        if ($notice === 'csv_imported') {
+            $message = sprintf(
+                __('CSV import complete: %1$d imported or updated, %2$d skipped.', 'simple-booking-system'),
+                absint($_GET['count'] ?? 0),
+                absint($_GET['skipped'] ?? 0)
+            );
+        } elseif ($notice === 'email_sent') {
+            $message = sprintf(
+                __('Email results: %1$d sent, %2$d failed.', 'simple-booking-system'),
+                absint($_GET['sent'] ?? 0),
+                absint($_GET['failed'] ?? 0)
+            );
+        } else {
+            $message = $messages[$notice] ?? '';
+        }
+        if ($message !== '') {
+            echo '<div class="notice notice-info is-dismissible"><p>' . esc_html($message) . '</p></div>';
+        }
+    }
+
+    private function require_capability(): void
+    {
+        if (!current_user_can(self::CAPABILITY)) {
+            wp_die(esc_html__('You do not have permission to manage bookings.', 'simple-booking-system'));
+        }
+    }
+
+    private function verify_admin_action(string $nonce_action): int
+    {
+        $this->require_capability();
+        check_admin_referer($nonce_action);
+        return absint($_POST['id'] ?? 0);
+    }
+
+    private function admin_action_form(string $action, int $id, string $label, string $button_class = 'secondary'): void
+    {
+        ?>
+        <form class="sbs-action-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+            <input type="hidden" name="action" value="<?php echo esc_attr($action); ?>">
+            <input type="hidden" name="id" value="<?php echo esc_attr($id); ?>">
+            <?php wp_nonce_field($action); ?>
+            <button type="submit" class="button <?php echo esc_attr($button_class); ?>" <?php echo $button_class === 'delete' ? 'onclick="return confirm(\'' . esc_attr__('Remove this item?', 'simple-booking-system') . '\')"' : ''; ?>><?php echo esc_html($label); ?></button>
+        </form>
+        <?php
+    }
+
+    private function redirect_admin(string $page, string $notice, array $extra = []): void
+    {
+        wp_safe_redirect(add_query_arg(array_merge(['page' => $page, 'sbs_notice' => $notice], $extra), admin_url('admin.php')));
+        exit;
+    }
+
+    private function header_index(array $headers, array $candidates): int
+    {
+        foreach ($candidates as $candidate) {
+            $index = array_search($candidate, $headers, true);
+            if ($index !== false) {
+                return (int) $index;
+            }
+        }
+        return -1;
+    }
+}
+
+register_activation_hook(__FILE__, ['Simple_Booking_System', 'activate']);
+new Simple_Booking_System();

@@ -1,0 +1,210 @@
+.sbs-admin-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 20px;
+    margin: 20px 0;
+}
+
+.sbs-panel {
+    box-sizing: border-box;
+    max-width: 760px;
+    padding: 18px 22px;
+    border: 1px solid #dcdcde;
+    background: #fff;
+}
+
+.sbs-admin-columns .sbs-panel {
+    max-width: none;
+}
+
+.sbs-inline-form,
+.sbs-actions,
+.sbs-slot-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.sbs-inline-form {
+    flex-wrap: wrap;
+}
+
+.sbs-action-form {
+    display: inline-block;
+    margin: 0 6px 0 0;
+}
+
+.sbs-slot-list {
+    display: grid;
+    gap: 10px;
+}
+
+.sbs-admin-month {
+    margin: 24px 0;
+}
+
+.sbs-admin-calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    border-top: 1px solid #dcdcde;
+    border-left: 1px solid #dcdcde;
+    background: #fff;
+}
+
+.sbs-calendar-weekday,
+.sbs-calendar-day {
+    min-width: 0;
+    padding: 8px;
+    border-right: 1px solid #dcdcde;
+    border-bottom: 1px solid #dcdcde;
+}
+
+.sbs-calendar-weekday {
+    font-weight: 600;
+    text-align: center;
+    background: #f6f7f7;
+}
+
+.sbs-calendar-day {
+    min-height: 100px;
+}
+
+.sbs-calendar-day.is-empty {
+    background: #f6f7f7;
+}
+
+.sbs-calendar-day > strong {
+    display: block;
+    margin-bottom: 6px;
+}
+
+.sbs-calendar-event {
+    display: grid;
+    gap: 2px;
+    overflow-wrap: anywhere;
+    margin: 4px 0;
+    padding: 5px;
+    border-left: 3px solid #228b4e;
+    background: #e3f4e9;
+    font-size: 12px;
+}
+
+.sbs-calendar-event.is-booked {
+    border-left-color: #c62828;
+    background: #fde4e4;
+}
+
+.sbs-calendar-event .sbs-action-form {
+    margin: 2px 0 0;
+}
+
+.sbs-calendar-event .button {
+    min-height: 24px;
+    line-height: 1.4;
+}
+
+.sbs-calendar-email {
+    color: #50575e;
+}
+
+.sbs-slot-card {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border: 1px solid #dcdcde;
+    border-left: 5px solid #228b4e;
+    background: #fff;
+}
+
+.sbs-slot-card > div {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.sbs-slot-card.is-booked {
+    border-left-color: #c62828;
+    background: #fff7f7;
+}
+
+.sbs-status {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 12px;
+    font-size: .85em;
+    font-weight: 600;
+}
+
+.sbs-available {
+    color: #155d32;
+    background: #e3f4e9;
+}
+
+.sbs-booked {
+    color: #8d1717;
+    background: #fde4e4;
+}
+
+.sbs-calendar {
+    max-width: 860px;
+    margin: 1.5em auto;
+}
+
+.sbs-month-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin: 20px 0 12px;
+}
+
+.sbs-month-nav button,
+.sbs-book-button {
+    cursor: pointer;
+    padding: 8px 14px;
+}
+
+.sbs-month-nav button:disabled {
+    cursor: not-allowed;
+    opacity: .45;
+}
+
+.sbs-month h3 {
+    margin: 0 0 12px;
+}
+
+.sbs-slot-card form {
+    margin: 0;
+}
+
+.sbs-message {
+    padding: 12px 16px;
+    border-left: 4px solid #777;
+    background: #f2f2f2;
+}
+
+.sbs-message.sbs-success {
+    border-left-color: #228b4e;
+}
+
+.sbs-message.sbs-error {
+    border-left-color: #c62828;
+}
+
+.sbs-booked-dates {
+    padding-left: 1.25em;
+}
+
+@media (max-width: 600px) {
+    .sbs-admin-calendar-grid {
+        grid-template-columns: repeat(7, minmax(90px, 1fr));
+        overflow-x: auto;
+    }
+
+    .sbs-slot-card,
+    .sbs-slot-card > div {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}

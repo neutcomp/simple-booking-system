@@ -1,0 +1,21 @@
+# Simple Booking System
+
+A WordPress plugin for managing members, sending individual booking invitations, and scheduling exclusive time slots.
+
+## Setup
+
+1. Upload this directory to `wp-content/plugins/simple-booking-system` and activate **Simple Booking System**.
+2. Activation creates the member, slot, and booking tables, adds the **Bookings** capability to the Administrator and Editor roles (shown as “Redacteur” on Dutch WordPress sites), and creates a **Member booking** page containing the booking calendar.
+3. Use **Bookings → Members** to add members or import a CSV with `firstname,lastname,email` columns. The header row is optional. Existing email addresses are updated during import.
+4. Use **Bookings → Schedule** to create slots in the WordPress site timezone and see the month calendar, availability, and booking member.
+5. Edit the default subject and message under **Bookings → Email members** and send invitations to members with invitations enabled.
+
+Each member receives a stable, individual invitation link. The token is stored as a hash for validation and encrypted for re-sending; changing the WordPress authentication salts will prevent the plugin from decrypting existing tokens for future mail-outs. Previously issued links continue to validate unless the member record is removed. Serve the site over HTTPS because an invitation URL is a private bearer link.
+
+## Shortcodes
+
+- `[sbs_booking_calendar]` — invitation-only calendar. The activation-created page uses this shortcode; booking requires a valid `?invite=` link.
+- `[sbs_booked_dates]` — lists booked date/times with each member’s first name, adding the last-name initial when multiple members share that first name.
+
+Bookings are exclusive: each time slot can be booked once. Members can use their personal link to book multiple slots. The plugin sends a confirmation email after each successful booking.
+
