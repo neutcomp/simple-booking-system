@@ -21,3 +21,19 @@ Each member receives a stable, individual invitation link. The token is stored a
 
 Bookings are exclusive: each time slot can be booked once. Members can use their personal link to book multiple slots. The plugin sends a confirmation email after each successful booking.
 
+## Booking reminders
+
+Booked members automatically receive a reminder starting **two calendar days before their slot**, using the WordPress site timezone (not exactly 48 hours before). Each reminder includes the member's first name, the booked date/time interval, and their place number. Invitation settings only control invitations; disabling invitations does not disable reminders for existing bookings.
+
+The plugin checks every 30 minutes using WP-Cron and sends through `wp_mail()`, using the same WordPress mail configuration as booking confirmations. Configure SMTP or a transactional mail provider in WordPress if needed; no separate mail service or the Team Reminder for Clubs plugin is required.
+
+Successful reminders are recorded per booking so subsequent checks skip them. Failed sends are logged and retried on later checks until the slot starts. Delayed cron runs and bookings made within the two-day window are picked up by the next check; reminders are never sent for slots that have already started. Cancelled bookings and deleted slots are excluded. Existing future bookings are included after upgrading.
+
+The cron event is created on activation, restored automatically if missing, and removed on deactivation. WP-Cron depends on site traffic, so delivery is not guaranteed at an exact time. For predictable checks, configure your host's scheduler to invoke WordPress cron regularly (for example every five minutes), following your host's guidance for disabling visitor-triggered cron. The scheduled hook is `sbs_send_booking_reminders`.
+
+`wp_mail()` success means WordPress accepted the email, not that it reached the inbox. If recording a successful send fails, the error is logged and a later check may send it again.
+
+### Development check
+
+Run `php .github/tests/reminders.php` with PHP 7.4 or newer and PDO SQLite enabled. This exercises reminder queries and state changes against an in-memory database with stubbed WordPress mail and cron APIs; it does not send real email.
+

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Simple Booking System
  * Description: Invite members to book exclusive time slots.
- * Version: 1.3.0
+ * Version: 1.4.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: Simple Booking System
@@ -17,7 +17,8 @@ if (!defined('ABSPATH')) {
 final class Simple_Booking_System
 {
     private const CAPABILITY = 'manage_simple_bookings';
-    private const VERSION = '1.3.0';
+    private const VERSION = '1.4.0';
+    private const REMINDER_HOOK = 'sbs_send_booking_reminders';
 
     private string $members_table;
     private string $slots_table;
@@ -34,6 +35,9 @@ final class Simple_Booking_System
         add_action('plugins_loaded', [$this, 'load_textdomain']);
         add_action('admin_menu', [$this, 'register_admin_menu']);
         add_action('init', [$this, 'maybe_upgrade']);
+        add_filter('cron_schedules', [self::class, 'reminder_cron_schedules']);
+        add_action('init', [self::class, 'ensure_reminder_scheduled']);
+        add_action(self::REMINDER_HOOK, [$this, 'send_booking_reminders']);
         add_action('admin_enqueue_scripts', [$this, 'enqueue_admin_assets']);
         add_action('wp_enqueue_scripts', [$this, 'enqueue_frontend_assets']);
         add_action('template_redirect', [$this, 'prevent_invite_page_caching']);
@@ -91,6 +95,93 @@ final class Simple_Booking_System
 
         if (self::migrate_schema()) {
             update_option('sbs_version', self::VERSION);
+            self::ensure_reminder_scheduled();
+        }
+    }
+
+    public static function reminder_cron_schedules(array $schedules): array
+    {
+        $schedules['sbs_every_thirty_minutes'] = [
+            'interval' => 30 * MINUTE_IN_SECONDS,
+            'display' => __('Every 30 minutes', 'simple-booking-system'),
+        ];
+        return $schedules;
+    }
+
+    public static function ensure_reminder_scheduled(): void
+    {
+        if (get_option('sbs_version') !== self::VERSION || wp_next_scheduled(self::REMINDER_HOOK)) {
+            return;
+        }
+
+        $result = wp_schedule_event(time(), 'sbs_every_thirty_minutes', self::REMINDER_HOOK, [], true);
+        if (is_wp_error($result)) {
+            error_log('Simple Booking System could not schedule booking reminders: ' . $result->get_error_message());
+        }
+    }
+
+    public static function deactivate(): void
+    {
+        $result = wp_clear_scheduled_hook(self::REMINDER_HOOK, [], true);
+        if (is_wp_error($result)) {
+            error_log('Simple Booking System could not clear booking reminders: ' . $result->get_error_message());
+        }
+    }
+
+    public function send_booking_reminders(): void
+    {
+        global $wpdb;
+
+        // A connection-scoped lock prevents overlapping workers from mailing the same bookings.
+        $lock_name = 'sbs_reminders_' . md5(DB_NAME . '.' . $this->bookings_table);
+        $locked = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock_name));
+        if ((string) $locked !== '1') {
+            if ($locked === null) {
+                error_log('Simple Booking System could not lock booking reminders: ' . $wpdb->last_error);
+            }
+            return;
+        }
+
+        try {
+            $now = current_datetime();
+            $utc = new DateTimeZone('UTC');
+            $before = $now->setTime(0, 0)->modify('+3 days')->setTimezone($utc)->format('Y-m-d H:i:s');
+            $bookings = $wpdb->get_results($wpdb->prepare(
+                "SELECT b.id, b.seat_number, m.first_name, m.email, s.starts_at, s.ends_at, s.people_needed
+                FROM {$this->bookings_table} b
+                INNER JOIN {$this->members_table} m ON m.id = b.member_id
+                INNER JOIN {$this->slots_table} s ON s.id = b.slot_id
+                WHERE b.reminder_sent_at IS NULL AND s.starts_at > %s AND s.starts_at < %s
+                ORDER BY s.starts_at ASC, b.id ASC",
+                $now->setTimezone($utc)->format('Y-m-d H:i:s'),
+                $before
+            ));
+            if ($bookings === null || $wpdb->last_error !== '') {
+                error_log('Simple Booking System could not load booking reminders: ' . $wpdb->last_error);
+                return;
+            }
+
+            foreach ($bookings as $booking) {
+                // Recheck the start time in case processing a large queue takes a while.
+                if (strtotime($booking->starts_at . ' UTC') <= time()) {
+                    continue;
+                }
+                if (!$this->send_booking_reminder_email($booking)) {
+                    error_log('Simple Booking System could not send reminder for booking ' . (int) $booking->id);
+                    continue;
+                }
+
+                $updated = $wpdb->update($this->bookings_table, [
+                    'reminder_sent_at' => current_time('mysql', true),
+                ], ['id' => (int) $booking->id], ['%s'], ['%d']);
+                if ($updated === false) {
+                    error_log('Simple Booking System could not record reminder for booking ' . (int) $booking->id . ': ' . $wpdb->last_error);
+                }
+            }
+        } finally {
+            if ((string) $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name)) !== '1') {
+                error_log('Simple Booking System could not release the booking reminder lock: ' . $wpdb->last_error);
+            }
         }
     }
 
@@ -208,6 +299,7 @@ final class Simple_Booking_System
             seat_number smallint(5) unsigned NOT NULL DEFAULT 1,
             member_id bigint(20) unsigned NOT NULL,
             booked_at datetime NOT NULL,
+            reminder_sent_at datetime DEFAULT NULL,
             PRIMARY KEY  (id),
             KEY slot_id (slot_id),
             UNIQUE KEY slot_seat (slot_id, seat_number),
@@ -1385,6 +1477,21 @@ final class Simple_Booking_System
         return wp_mail($member->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8']);
     }
 
+    private function send_booking_reminder_email(object $booking): bool
+    {
+        $date = $this->format_slot_interval($booking->starts_at, $booking->ends_at);
+        $subject = sprintf(__('Booking reminder: %s', 'simple-booking-system'), $date);
+        $message = sprintf(
+            __("Hello %1\$s,\n\nThis is a reminder of your booking for %2\$s (place %3\$d of %4\$d).\n\nThank you.", 'simple-booking-system'),
+            $booking->first_name,
+            $date,
+            (int) $booking->seat_number,
+            (int) $booking->people_needed
+        );
+
+        return wp_mail($booking->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8']);
+    }
+
     private function redirect_admin(string $page, string $notice, array $extra = []): void
     {
         wp_safe_redirect(add_query_arg(array_merge(['page' => $page, 'sbs_notice' => $notice], $extra), admin_url('admin.php')));
@@ -1427,4 +1534,5 @@ final class Simple_Booking_System
 }
 
 register_activation_hook(__FILE__, ['Simple_Booking_System', 'activate']);
+register_deactivation_hook(__FILE__, ['Simple_Booking_System', 'deactivate']);
 new Simple_Booking_System();
