@@ -109,6 +109,21 @@ msgstr "Uitnodigingen uitschakelen"
 msgid "Remove"
 msgstr "Verwijderen"
 
+msgid "Cancel booking"
+msgstr "Boeking annuleren"
+
+msgid "Cancel this booking? The member will be emailed."
+msgstr "Deze boeking annuleren? Het lid ontvangt een e-mail."
+
+msgid "Remove time slot"
+msgstr "Tijdslot verwijderen"
+
+msgid "Remove this time slot and cancel all its bookings? Each affected member will be emailed."
+msgstr "Dit tijdslot verwijderen en alle boekingen annuleren? Alle betrokken leden ontvangen een e-mail."
+
+msgid "Remove this time slot?"
+msgstr "Dit tijdslot verwijderen?"
+
 msgid "Add a time slot"
 msgstr "Tijdslot toevoegen"
 
@@ -233,6 +248,24 @@ msgstr ""
 "\n"
 "Bedankt."
 
+#, php-format
+msgid "Booking cancelled: %s"
+msgstr "Boeking geannuleerd: %s"
+
+#, php-format
+msgid ""
+"Hello %1$s,\n"
+"\n"
+"Your booking for %2$s (place %3$d of %4$d) has been cancelled by the organizer.\n"
+"\n"
+"Please contact us if you have any questions."
+msgstr ""
+"Hallo %1$s,\n"
+"\n"
+"Uw bardienstboeking voor %2$s (plaats %3$d van %4$d) is door de organisator geannuleerd.\n"
+"\n"
+"Neem contact met ons op als u vragen heeft."
+
 msgid "This booking link is invalid. Please use the personal link in your invitation email."
 msgstr "Deze boekingslink is ongeldig. Gebruik de persoonlijke link in uw uitnodigingsmail."
 
@@ -332,8 +365,15 @@ msgstr "Deze datum en tijd bestaan al of konden niet worden opgeslagen."
 msgid "Time slot removed."
 msgstr "Tijdslot verwijderd."
 
-msgid "A booked time slot cannot be removed."
-msgstr "Een geboekt tijdslot kan niet worden verwijderd."
+msgid "Booking canceled. A cancellation email was sent."
+msgstr "Boeking geannuleerd. Er is een annuleringsmail verzonden."
+
+msgid "Booking canceled, but the cancellation email could not be sent."
+msgstr "Boeking geannuleerd, maar de annuleringsmail kon niet worden verzonden."
+
+#, php-format
+msgid "Time slot removed. Cancellation emails: %1$d sent, %2$d failed."
+msgstr "Tijdslot verwijderd. Annuleringsmails: %1$d verzonden, %2$d mislukt."
 
 msgid "Enter a valid start and end time, and choose between 1 and 100 people. The end must be after the start."
 msgstr "Vul een geldige begin- en eindtijd in en kies tussen 1 en 100 personen. De eindtijd moet na de begintijd liggen."

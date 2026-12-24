@@ -47,6 +47,7 @@ final class Simple_Booking_System
         add_action('admin_post_sbs_bulk_member_invites', [$this, 'bulk_member_invites']);
         add_action('admin_post_sbs_add_slot', [$this, 'add_slot']);
         add_action('admin_post_sbs_update_slot_capacity', [$this, 'update_slot_capacity']);
+        add_action('admin_post_sbs_cancel_booking', [$this, 'cancel_booking']);
         add_action('admin_post_sbs_delete_slot', [$this, 'delete_slot']);
         add_action('admin_post_sbs_send_mail', [$this, 'send_member_mail']);
         add_action('admin_post_sbs_book', [$this, 'book_slot']);
@@ -465,14 +466,21 @@ final class Simple_Booking_System
                                             <?php for ($seat = 1; $seat <= (int) $slot->people_needed; $seat++) :
                                                 $booking = $bookings[$seat] ?? null;
                                                 ?>
-                                                <span class="sbs-seat-status <?php echo $booking ? 'is-booked' : 'is-available'; ?>">
+                                                <div class="sbs-seat-status <?php echo $booking ? 'is-booked' : 'is-available'; ?>">
                                                     <?php if ($booking) : ?>
                                                         <?php echo esc_html(sprintf(__('Place %1$d: booked by %2$s', 'simple-booking-system'), $seat, trim($booking->first_name . ' ' . $booking->last_name))); ?>
                                                         <span class="sbs-calendar-email"><?php echo esc_html($booking->email); ?></span>
+                                                        <?php $this->admin_action_form(
+                                                            'sbs_cancel_booking',
+                                                            (int) $booking->booking_id,
+                                                            __('Cancel booking', 'simple-booking-system'),
+                                                            'delete',
+                                                            __('Cancel this booking? The member will be emailed.', 'simple-booking-system')
+                                                        ); ?>
                                                     <?php else : ?>
                                                         <?php echo esc_html(sprintf(__('Place %d: available', 'simple-booking-system'), $seat)); ?>
                                                     <?php endif; ?>
-                                                </span>
+                                                </div>
                                             <?php endfor; ?>
                                             <form class="sbs-capacity-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                                                 <input type="hidden" name="action" value="sbs_update_slot_capacity">
@@ -483,11 +491,15 @@ final class Simple_Booking_System
                                                 </label>
                                                 <button type="submit" class="button"><?php esc_html_e('Save places', 'simple-booking-system'); ?></button>
                                             </form>
-                                            <?php if (!$booked_count) : ?>
-                                                <?php $this->admin_action_form('sbs_delete_slot', $slot->slot_id, __('Remove', 'simple-booking-system'), 'delete'); ?>
-                                            <?php else : ?>
-                                                <span class="sbs-calendar-email"><?php esc_html_e('A booked time slot cannot be removed.', 'simple-booking-system'); ?></span>
-                                            <?php endif; ?>
+                                            <?php $this->admin_action_form(
+                                                'sbs_delete_slot',
+                                                (int) $slot->slot_id,
+                                                __('Remove time slot', 'simple-booking-system'),
+                                                'delete',
+                                                $booked_count
+                                                    ? __('Remove this time slot and cancel all its bookings? Each affected member will be emailed.', 'simple-booking-system')
+                                                    : __('Remove this time slot?', 'simple-booking-system')
+                                            ); ?>
                                         </div>
                                     <?php endforeach; ?>
                                 </div>
@@ -721,13 +733,86 @@ final class Simple_Booking_System
     public function delete_slot(): void
     {
         $id = $this->verify_admin_action('sbs_delete_slot');
-        global $wpdb;
-        $is_booked = $wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->bookings_table} WHERE slot_id = %d", $id));
-        if ($is_booked) {
-            $this->redirect_admin('sbs-schedule', 'slot_is_booked');
+        if (!$id) {
+            $this->redirect_admin('sbs-schedule', 'action_failed');
         }
-        $deleted = $wpdb->delete($this->slots_table, ['id' => $id], ['%d']);
-        $this->redirect_admin('sbs-schedule', $deleted ? 'slot_removed' : 'action_failed');
+
+        global $wpdb;
+        $slot = $wpdb->get_row($wpdb->prepare(
+            "SELECT id, starts_at, ends_at, people_needed FROM {$this->slots_table} WHERE id = %d",
+            $id
+        ));
+        if (!$slot) {
+            $this->redirect_admin('sbs-schedule', 'action_failed');
+        }
+
+        $bookings = $wpdb->get_results($wpdb->prepare(
+            "SELECT b.id, b.seat_number, m.first_name, m.email
+            FROM {$this->bookings_table} b
+            INNER JOIN {$this->members_table} m ON m.id = b.member_id
+            WHERE b.slot_id = %d",
+            $id
+        ));
+        if ($bookings === null || $wpdb->last_error !== '') {
+            $this->redirect_admin('sbs-schedule', 'action_failed');
+        }
+
+        $deleted = $wpdb->query($wpdb->prepare(
+            "DELETE s, b
+            FROM {$this->slots_table} s
+            LEFT JOIN {$this->bookings_table} b ON b.slot_id = s.id
+            WHERE s.id = %d",
+            $id
+        ));
+        if ($deleted === false || $deleted === 0) {
+            $this->redirect_admin('sbs-schedule', 'action_failed');
+        }
+
+        $sent = 0;
+        $failed = 0;
+        foreach ($bookings as $booking) {
+            $booking->starts_at = $slot->starts_at;
+            $booking->ends_at = $slot->ends_at;
+            $booking->people_needed = $slot->people_needed;
+            if ($this->send_booking_cancellation_email($booking)) {
+                $sent++;
+            } else {
+                $failed++;
+            }
+        }
+
+        $this->redirect_admin('sbs-schedule', 'slot_removed', ['sent' => $sent, 'failed' => $failed]);
+    }
+
+    public function cancel_booking(): void
+    {
+        $id = $this->verify_admin_action('sbs_cancel_booking');
+        if (!$id) {
+            $this->redirect_admin('sbs-schedule', 'action_failed');
+        }
+
+        global $wpdb;
+        $booking = $wpdb->get_row($wpdb->prepare(
+            "SELECT b.id, b.seat_number, m.first_name, m.email, s.starts_at, s.ends_at, s.people_needed
+            FROM {$this->bookings_table} b
+            INNER JOIN {$this->members_table} m ON m.id = b.member_id
+            INNER JOIN {$this->slots_table} s ON s.id = b.slot_id
+            WHERE b.id = %d",
+            $id
+        ));
+        if (!$booking) {
+            $this->redirect_admin('sbs-schedule', 'action_failed');
+        }
+
+        $deleted = $wpdb->delete($this->bookings_table, ['id' => $id], ['%d']);
+        if ($deleted !== 1) {
+            $this->redirect_admin('sbs-schedule', 'action_failed');
+        }
+
+        $this->redirect_admin(
+            'sbs-schedule',
+            $this->send_booking_cancellation_email($booking) ? 'booking_cancelled' : 'booking_cancelled_email_failed'
+        );
     }
 
     public function update_slot_capacity(): void
@@ -1136,7 +1221,8 @@ final class Simple_Booking_System
             'slot_added' => __('Time slot added.', 'simple-booking-system'),
             'slot_exists' => __('That date and time already exists or could not be saved.', 'simple-booking-system'),
             'slot_removed' => __('Time slot removed.', 'simple-booking-system'),
-            'slot_is_booked' => __('A booked time slot cannot be removed.', 'simple-booking-system'),
+            'booking_cancelled' => __('Booking canceled. A cancellation email was sent.', 'simple-booking-system'),
+            'booking_cancelled_email_failed' => __('Booking canceled, but the cancellation email could not be sent.', 'simple-booking-system'),
             'slot_capacity_updated' => __('The number of places for this time slot has been updated.', 'simple-booking-system'),
             'capacity_too_low' => __('Capacity cannot be lower than the highest already-booked place.', 'simple-booking-system'),
             'invalid_capacity' => __('Enter a whole number of people between 1 and 100.', 'simple-booking-system'),
@@ -1153,6 +1239,12 @@ final class Simple_Booking_System
         } elseif ($notice === 'email_sent') {
             $message = sprintf(
                 __('Email results: %1$d sent, %2$d failed.', 'simple-booking-system'),
+                absint($_GET['sent'] ?? 0),
+                absint($_GET['failed'] ?? 0)
+            );
+        } elseif ($notice === 'slot_removed' && absint($_GET['sent'] ?? 0) + absint($_GET['failed'] ?? 0) > 0) {
+            $message = sprintf(
+                __('Time slot removed. Cancellation emails: %1$d sent, %2$d failed.', 'simple-booking-system'),
                 absint($_GET['sent'] ?? 0),
                 absint($_GET['failed'] ?? 0)
             );
@@ -1178,16 +1270,42 @@ final class Simple_Booking_System
         return absint($_POST['id'] ?? 0);
     }
 
-    private function admin_action_form(string $action, int $id, string $label, string $button_class = 'secondary'): void
+    private function admin_action_form(
+        string $action,
+        int $id,
+        string $label,
+        string $button_class = 'secondary',
+        string $confirm_message = ''
+    ): void
     {
+        $confirmation = '';
+        if ($button_class === 'delete') {
+            $confirm_message = $confirm_message !== '' ? $confirm_message : __('Remove this item?', 'simple-booking-system');
+            $confirmation = ' onclick="' . esc_attr('return confirm(' . wp_json_encode($confirm_message) . ')') . '"';
+        }
         ?>
         <form class="sbs-action-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
             <input type="hidden" name="action" value="<?php echo esc_attr($action); ?>">
             <input type="hidden" name="id" value="<?php echo esc_attr($id); ?>">
             <?php wp_nonce_field($action); ?>
-            <button type="submit" class="button <?php echo esc_attr($button_class); ?>" <?php echo $button_class === 'delete' ? 'onclick="return confirm(\'' . esc_attr__('Remove this item?', 'simple-booking-system') . '\')"' : ''; ?>><?php echo esc_html($label); ?></button>
+            <button type="submit" class="button <?php echo esc_attr($button_class); ?>"<?php echo $confirmation; ?>><?php echo esc_html($label); ?></button>
         </form>
         <?php
+    }
+
+    private function send_booking_cancellation_email(object $booking): bool
+    {
+        $date = $this->format_slot_interval($booking->starts_at, $booking->ends_at);
+        $subject = sprintf(__('Booking cancelled: %s', 'simple-booking-system'), $date);
+        $message = sprintf(
+            __("Hello %1$s,\n\nYour booking for %2$s (place %3$d of %4$d) has been cancelled by the organizer.\n\nPlease contact us if you have any questions.", 'simple-booking-system'),
+            $booking->first_name,
+            $date,
+            (int) $booking->seat_number,
+            (int) $booking->people_needed
+        );
+
+        return wp_mail($booking->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8']);
     }
 
     private function redirect_admin(string $page, string $notice, array $extra = []): void
