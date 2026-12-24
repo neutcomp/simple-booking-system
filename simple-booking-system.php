@@ -557,6 +557,12 @@ final class Simple_Booking_System
                         <td><?php echo esc_html($member->email); ?></td>
                         <td><?php echo $member->invite_disabled ? esc_html__('Disabled', 'simple-booking-system') : esc_html__('Enabled', 'simple-booking-system'); ?></td>
                         <td class="sbs-actions">
+                            <?php $invite_token = $this->get_or_create_invite_token($member); ?>
+                            <?php if ($invite_token !== null) : ?>
+                                <a class="button" href="<?php echo esc_url($this->get_invite_url($invite_token)); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e('Open booking link', 'simple-booking-system'); ?></a>
+                            <?php else : ?>
+                                <span class="description"><?php esc_html_e('Booking link unavailable', 'simple-booking-system'); ?></span>
+                            <?php endif; ?>
                             <?php $this->admin_action_form('sbs_toggle_member', $member->id, $member->invite_disabled ? __('Enable invites', 'simple-booking-system') : __('Disable invites', 'simple-booking-system')); ?>
                             <?php $this->admin_action_form('sbs_delete_member', $member->id, __('Remove', 'simple-booking-system'), 'delete'); ?>
                         </td>

@@ -143,6 +143,12 @@ msgstr "Uitnodigingen"
 msgid "Actions"
 msgstr "Acties"
 
+msgid "Open booking link"
+msgstr "Boekingslink openen"
+
+msgid "Booking link unavailable"
+msgstr "Boekingslink niet beschikbaar"
+
 msgid "No members match that name."
 msgstr "Geen leden gevonden met die naam."
 

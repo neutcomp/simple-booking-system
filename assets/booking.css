@@ -31,7 +31,11 @@
 
 .sbs-action-form {
     display: inline-block;
-    margin: 0 6px 0 0;
+    margin: 0 6px 6px 0;
+}
+
+.sbs-actions .sbs-action-form {
+    margin-bottom: 0;
 }
 
 .sbs-slot-list {
