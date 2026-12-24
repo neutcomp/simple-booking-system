@@ -7,7 +7,7 @@ A WordPress plugin for managing members, sending individual booking invitations,
 1. Upload this directory to `wp-content/plugins/simple-booking-system` and activate **Simple Booking System**.
 2. Activation creates the member, slot, and booking tables, adds the **Bookings** capability to the Administrator and Editor roles (shown as “Redacteur” on Dutch WordPress sites), and creates a **Member booking** page containing the booking calendar.
 3. Use **Bookings → Members** to add or search members, or import a CSV with `firstname,lastname,email` columns. Commas and semicolons are detected automatically; the header row is optional and a last name may be blank. Rows with an email address already in the member list are skipped without changing that member. The bulk controls disable or enable invitations for all members.
-4. Use **Bookings → Schedule** to select one date and its start/end times in the WordPress site timezone, then see the month calendar, availability, and booking member. Slots cannot cross into another day. Existing slots are migrated with a one-hour duration.
+4. Use **Bookings → Schedule** to select one date and its start/end times in the WordPress site timezone, then see the month calendar, availability, and booking member. Click a date in the calendar to add a slot directly on that date. Slots cannot cross into another day. Existing slots are migrated with a one-hour duration.
 5. Edit the default subject and message under **Bookings → Email members** and send invitations to members with invitations enabled.
 
 The plugin interface and default email text are translated into Dutch for WordPress sites using the `nl_NL` locale.

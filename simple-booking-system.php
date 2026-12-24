@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Simple Booking System
  * Description: Invite members to book exclusive time slots.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: Simple Booking System
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
 final class Simple_Booking_System
 {
     private const CAPABILITY = 'manage_simple_bookings';
-    private const VERSION = '1.1.0';
+    private const VERSION = '1.2.0';
 
     private string $members_table;
     private string $slots_table;
@@ -185,6 +185,9 @@ final class Simple_Booking_System
             return;
         }
         wp_enqueue_style('sbs-booking', plugin_dir_url(__FILE__) . 'assets/booking.css', [], self::VERSION);
+        if (strpos($hook, 'sbs-schedule') !== false) {
+            wp_enqueue_script('sbs-booking', plugin_dir_url(__FILE__) . 'assets/booking.js', [], self::VERSION, true);
+        }
     }
 
     public function enqueue_frontend_assets(): void
@@ -322,6 +325,14 @@ final class Simple_Booking_System
             $calendar[$month_key]['label'] = wp_date('F Y', $timestamp);
             $calendar[$month_key]['days'][$date][] = $row;
         }
+        $current_month = wp_date('Y-m', time());
+        if (!isset($calendar[$current_month])) {
+            $calendar[$current_month] = [
+                'label' => wp_date('F Y', time()),
+                'days' => [],
+            ];
+        }
+        ksort($calendar);
         ?>
         <div class="wrap sbs-admin">
             <h1><?php esc_html_e('Schedule', 'simple-booking-system'); ?></h1>
@@ -340,9 +351,9 @@ final class Simple_Booking_System
             <h2><?php esc_html_e('Calendar and bookings', 'simple-booking-system'); ?></h2>
             <p><span class="sbs-status sbs-available"><?php esc_html_e('Available', 'simple-booking-system'); ?></span> <span class="sbs-status sbs-booked"><?php esc_html_e('Booked', 'simple-booking-system'); ?></span></p>
             <?php if (!$rows) : ?>
-                <p><?php esc_html_e('No time slots have been added.', 'simple-booking-system'); ?></p>
-            <?php else : ?>
-                <?php foreach ($calendar as $month_key => $month) :
+                <p><?php esc_html_e('No time slots have been added. Click a date below to add one.', 'simple-booking-system'); ?></p>
+            <?php endif; ?>
+            <?php foreach ($calendar as $month_key => $month) :
                     $month_start = DateTimeImmutable::createFromFormat('!Y-m-d', $month_key . '-01', wp_timezone());
                     $days_in_month = (int) $month_start->format('t');
                     $first_weekday = (int) $month_start->format('N');
@@ -363,9 +374,24 @@ final class Simple_Booking_System
                             <?php endfor; ?>
                             <?php for ($day_number = 1; $day_number <= $days_in_month; $day_number++) :
                                 $date = sprintf('%s-%02d', $month_key, $day_number);
+                                $form_id = 'sbs-add-slot-' . str_replace('-', '', $date);
                                 ?>
                                 <div class="sbs-calendar-day">
-                                    <strong><?php echo esc_html((string) $day_number); ?></strong>
+                                    <button
+                                        type="button"
+                                        class="sbs-date-add-toggle"
+                                        aria-controls="<?php echo esc_attr($form_id); ?>"
+                                        aria-expanded="false"
+                                        aria-label="<?php echo esc_attr(sprintf(__('Add a time slot on %s', 'simple-booking-system'), $date)); ?>"
+                                    ><?php echo esc_html((string) $day_number); ?> <span aria-hidden="true">+</span></button>
+                                    <form id="<?php echo esc_attr($form_id); ?>" class="sbs-calendar-add-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" hidden>
+                                        <input type="hidden" name="action" value="sbs_add_slot">
+                                        <input type="hidden" name="slot_date" value="<?php echo esc_attr($date); ?>">
+                                        <?php wp_nonce_field('sbs_add_slot'); ?>
+                                        <label><?php esc_html_e('Start time', 'simple-booking-system'); ?><input required type="time" name="start_time" step="60"></label>
+                                        <label><?php esc_html_e('End time', 'simple-booking-system'); ?><input required type="time" name="end_time" step="60"></label>
+                                        <button type="submit" class="button button-primary"><?php esc_html_e('Add slot', 'simple-booking-system'); ?></button>
+                                    </form>
                                     <?php foreach ($month['days'][$date] ?? [] as $row) : ?>
                                         <div class="sbs-calendar-event <?php echo $row->member_id ? 'is-booked' : 'is-available'; ?>">
                                             <span><?php echo esc_html($this->format_time_interval($row->starts_at, $row->ends_at)); ?></span>
@@ -382,8 +408,7 @@ final class Simple_Booking_System
                             <?php endfor; ?>
                         </div>
                     </section>
-                <?php endforeach; ?>
-            <?php endif; ?>
+            <?php endforeach; ?>
         </div>
         <?php
     }

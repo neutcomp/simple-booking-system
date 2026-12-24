@@ -35,4 +35,21 @@
         });
         showMonth();
     });
+
+    document.querySelectorAll('.sbs-date-add-toggle').forEach(function (button) {
+        var form = document.getElementById(button.getAttribute('aria-controls'));
+        if (!form) {
+            return;
+        }
+
+        button.addEventListener('click', function () {
+            var isExpanded = button.getAttribute('aria-expanded') === 'true';
+            button.setAttribute('aria-expanded', String(!isExpanded));
+            form.hidden = isExpanded;
+
+            if (!isExpanded) {
+                form.querySelector('input[name="start_time"]').focus();
+            }
+        });
+    });
 })();

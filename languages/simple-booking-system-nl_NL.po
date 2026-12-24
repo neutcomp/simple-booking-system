@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Simple Booking System 1.1.0\n"
+"Project-Id-Version: Simple Booking System 1.2.0\n"
 "PO-Revision-Date: 2026-12-24 08:35+0100\n"
 "Last-Translator: Simple Booking System contributors\n"
 "Language-Team: Dutch\n"
@@ -112,6 +112,10 @@ msgstr "Verwijderen"
 msgid "Add a time slot"
 msgstr "Tijdslot toevoegen"
 
+#, php-format
+msgid "Add a time slot on %s"
+msgstr "Tijdslot toevoegen op %s"
+
 msgid "Date"
 msgstr "Datum"
 
@@ -135,6 +139,9 @@ msgstr "Geboekt"
 
 msgid "No time slots have been added."
 msgstr "Er zijn nog geen tijdsloten toegevoegd."
+
+msgid "No time slots have been added. Click a date below to add one."
+msgstr "Er zijn nog geen tijdsloten toegevoegd. Klik hieronder op een datum om er een toe te voegen."
 
 msgid "Mon"
 msgstr "Ma"
