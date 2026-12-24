@@ -502,8 +502,17 @@ final class Simple_Booking_System
     public function render_email_page(): void
     {
         $this->require_capability();
-        $subject = get_option('sbs_email_subject', __('Book your preferred time', 'simple-booking-system'));
-        $body = get_option('sbs_email_body', __("Hello [first-name],\n\nPlease choose one or more available times using your personal booking link:\n\n[invite-link]\n\nWe look forward to seeing you.", 'simple-booking-system'));
+        $default_subject = __('Book your preferred time', 'simple-booking-system');
+        $subject = get_option('sbs_email_subject', $default_subject);
+        if ($subject === 'Book your preferred time') {
+            $subject = $default_subject;
+        }
+        $english_default_body = "Hello [first-name],\n\nPlease choose one or more available times using your personal booking link:\n\n[invite-link]\n\nWe look forward to seeing you.";
+        $default_body = __($english_default_body, 'simple-booking-system');
+        $body = get_option('sbs_email_body', $default_body);
+        if ($body === $english_default_body) {
+            $body = $default_body;
+        }
         ?>
         <div class="wrap sbs-admin">
             <h1><?php esc_html_e('Email members', 'simple-booking-system'); ?></h1>
