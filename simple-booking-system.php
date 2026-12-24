@@ -971,7 +971,9 @@ final class Simple_Booking_System
                     $initial = function_exists('mb_substr') ? mb_substr($row->last_name, 0, 1) : substr($row->last_name, 0, 1);
                     $name .= ' ' . (function_exists('mb_strtoupper') ? mb_strtoupper($initial) : strtoupper($initial));
                 }
-                echo '<li><time>' . esc_html($this->format_slot_interval($row->starts_at, $row->ends_at)) . '</time> — ' . esc_html($name) . '</li>';
+                $date = wp_date('l j F Y', strtotime($row->starts_at . ' UTC'));
+                $time = $this->format_time_interval($row->starts_at, $row->ends_at);
+                echo '<li><time>' . esc_html($date . ', ' . $time) . '</time> — ' . esc_html($name) . '</li>';
             }
             echo '</ul>';
         }
