@@ -42,6 +42,7 @@ final class Simple_Booking_System
         add_action('admin_post_sbs_import_csv', [$this, 'import_csv']);
         add_action('admin_post_sbs_delete_member', [$this, 'delete_member']);
         add_action('admin_post_sbs_toggle_member', [$this, 'toggle_member']);
+        add_action('admin_post_sbs_bulk_member_invites', [$this, 'bulk_member_invites']);
         add_action('admin_post_sbs_add_slot', [$this, 'add_slot']);
         add_action('admin_post_sbs_delete_slot', [$this, 'delete_slot']);
         add_action('admin_post_sbs_send_mail', [$this, 'send_member_mail']);
@@ -203,7 +204,20 @@ final class Simple_Booking_System
     {
         $this->require_capability();
         global $wpdb;
-        $members = $wpdb->get_results("SELECT * FROM {$this->members_table} ORDER BY first_name, last_name");
+        $search = sanitize_text_field(wp_unslash($_GET['sbs_member_search'] ?? ''));
+        if ($search !== '') {
+            $like = '%' . $wpdb->esc_like($search) . '%';
+            $members = $wpdb->get_results($wpdb->prepare(
+                "SELECT * FROM {$this->members_table}
+                WHERE first_name LIKE %s OR last_name LIKE %s OR CONCAT(first_name, ' ', last_name) LIKE %s
+                ORDER BY first_name, last_name",
+                $like,
+                $like,
+                $like
+            ));
+        } else {
+            $members = $wpdb->get_results("SELECT * FROM {$this->members_table} ORDER BY first_name, last_name");
+        }
         ?>
         <div class="wrap sbs-admin">
             <h1><?php esc_html_e('Members', 'simple-booking-system'); ?></h1>
@@ -230,13 +244,37 @@ final class Simple_Booking_System
                         <?php submit_button(__('Import CSV', 'simple-booking-system')); ?>
                     </form>
                 </section>
+                <section class="sbs-panel">
+                    <h2><?php esc_html_e('Bulk invitation settings', 'simple-booking-system'); ?></h2>
+                    <p><?php esc_html_e('These settings control future bulk invitation emails. Existing booking links are not revoked.', 'simple-booking-system'); ?></p>
+                    <?php foreach ([
+                        'disable' => __('Disable invitations for all members', 'simple-booking-system'),
+                        'enable' => __('Enable invitations for all members', 'simple-booking-system'),
+                    ] as $mode => $label) : ?>
+                        <form class="sbs-action-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                            <input type="hidden" name="action" value="sbs_bulk_member_invites">
+                            <input type="hidden" name="bulk_mode" value="<?php echo esc_attr($mode); ?>">
+                            <?php wp_nonce_field('sbs_bulk_member_invites'); ?>
+                            <button type="submit" class="button <?php echo $mode === 'disable' ? 'button-secondary' : 'button-primary'; ?>" <?php echo $mode === 'disable' ? 'onclick="return confirm(\'' . esc_attr__('Disable invitations for every member?', 'simple-booking-system') . '\')"' : ''; ?>><?php echo esc_html($label); ?></button>
+                        </form>
+                    <?php endforeach; ?>
+                </section>
             </div>
             <h2><?php esc_html_e('Member list', 'simple-booking-system'); ?></h2>
+            <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" class="sbs-member-search">
+                <input type="hidden" name="page" value="simple-booking-system">
+                <label class="screen-reader-text" for="sbs-member-search"><?php esc_html_e('Search members by name', 'simple-booking-system'); ?></label>
+                <input type="search" id="sbs-member-search" name="sbs_member_search" value="<?php echo esc_attr($search); ?>" placeholder="<?php esc_attr_e('Search by name', 'simple-booking-system'); ?>">
+                <button type="submit" class="button"><?php esc_html_e('Search', 'simple-booking-system'); ?></button>
+                <?php if ($search !== '') : ?>
+                    <a class="button" href="<?php echo esc_url(admin_url('admin.php?page=simple-booking-system')); ?>"><?php esc_html_e('Clear search', 'simple-booking-system'); ?></a>
+                <?php endif; ?>
+            </form>
             <table class="widefat striped">
                 <thead><tr><th><?php esc_html_e('Name', 'simple-booking-system'); ?></th><th><?php esc_html_e('Email', 'simple-booking-system'); ?></th><th><?php esc_html_e('Invitations', 'simple-booking-system'); ?></th><th><?php esc_html_e('Actions', 'simple-booking-system'); ?></th></tr></thead>
                 <tbody>
                 <?php if (!$members) : ?>
-                    <tr><td colspan="4"><?php esc_html_e('No members yet.', 'simple-booking-system'); ?></td></tr>
+                    <tr><td colspan="4"><?php echo $search !== '' ? esc_html__('No members match that name.', 'simple-booking-system') : esc_html__('No members yet.', 'simple-booking-system'); ?></td></tr>
                 <?php else : foreach ($members as $member) : ?>
                     <tr>
                         <td><?php echo esc_html($member->first_name . ' ' . $member->last_name); ?></td>
@@ -487,6 +525,29 @@ final class Simple_Booking_System
             $id
         ));
         $this->redirect_admin('simple-booking-system', $updated === false ? 'action_failed' : 'member_updated');
+    }
+
+    public function bulk_member_invites(): void
+    {
+        $this->require_capability();
+        check_admin_referer('sbs_bulk_member_invites');
+
+        $mode = sanitize_key(wp_unslash($_POST['bulk_mode'] ?? ''));
+        if (!in_array($mode, ['disable', 'enable'], true)) {
+            $this->redirect_admin('simple-booking-system', 'action_failed');
+        }
+
+        global $wpdb;
+        $disabled = $mode === 'disable' ? 1 : 0;
+        $updated = $wpdb->query($wpdb->prepare(
+            "UPDATE {$this->members_table} SET invite_disabled = %d",
+            $disabled
+        ));
+        if ($updated === false) {
+            $this->redirect_admin('simple-booking-system', 'action_failed');
+        }
+
+        $this->redirect_admin('simple-booking-system', $disabled ? 'all_invites_disabled' : 'all_invites_enabled');
     }
 
     public function add_slot(): void
@@ -855,6 +916,8 @@ final class Simple_Booking_System
             'member_exists' => __('That email address already exists or could not be saved.', 'simple-booking-system'),
             'member_removed' => __('Member and their bookings removed.', 'simple-booking-system'),
             'member_updated' => __('Member settings updated.', 'simple-booking-system'),
+            'all_invites_disabled' => __('Invitations disabled for all members.', 'simple-booking-system'),
+            'all_invites_enabled' => __('Invitations enabled for all members.', 'simple-booking-system'),
             'invalid_member' => __('Enter a first name, last name, and valid email address.', 'simple-booking-system'),
             'csv_upload_failed' => __('Choose a valid CSV file to upload.', 'simple-booking-system'),
             'csv_read_failed' => __('The uploaded CSV file could not be read.', 'simple-booking-system'),
