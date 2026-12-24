@@ -355,6 +355,24 @@ msgstr "Plaats %1$d: geboekt door %2$s"
 msgid "Place %d: available"
 msgstr "Plaats %d: beschikbaar"
 
+msgid "Assign member"
+msgstr "Lid toewijzen"
+
+msgid "Select a member"
+msgstr "Selecteer een lid"
+
+msgid "Assign"
+msgstr "Toewijzen"
+
+msgid "Member assigned to the time slot. A confirmation email was sent."
+msgstr "Lid aan het tijdslot toegewezen. Er is een bevestigingsmail verzonden."
+
+msgid "Member assigned to the time slot, but the confirmation email could not be sent."
+msgstr "Lid aan het tijdslot toegewezen, maar de bevestigingsmail kon niet worden verzonden."
+
+msgid "That place is no longer available. Please refresh the schedule and try again."
+msgstr "Deze plaats is niet meer beschikbaar. Vernieuw de planning en probeer het opnieuw."
+
 #, php-format
 msgid "Place %1$d of %2$d"
 msgstr "Plaats %1$d van %2$d"

@@ -46,6 +46,7 @@ final class Simple_Booking_System
         add_action('admin_post_sbs_toggle_member', [$this, 'toggle_member']);
         add_action('admin_post_sbs_bulk_member_invites', [$this, 'bulk_member_invites']);
         add_action('admin_post_sbs_add_slot', [$this, 'add_slot']);
+        add_action('admin_post_sbs_admin_book', [$this, 'admin_book_slot']);
         add_action('admin_post_sbs_update_slot_capacity', [$this, 'update_slot_capacity']);
         add_action('admin_post_sbs_cancel_booking', [$this, 'cancel_booking']);
         add_action('admin_post_sbs_delete_slot', [$this, 'delete_slot']);
@@ -369,6 +370,7 @@ final class Simple_Booking_System
             LEFT JOIN {$this->members_table} m ON m.id = b.member_id
             ORDER BY s.starts_at ASC"
         );
+        $members = $wpdb->get_results("SELECT id, first_name, last_name, email FROM {$this->members_table} ORDER BY first_name, last_name");
         $calendar = [];
         foreach ($rows as $row) {
             $timestamp = strtotime($row->starts_at . ' UTC');
@@ -479,6 +481,24 @@ final class Simple_Booking_System
                                                         ); ?>
                                                     <?php else : ?>
                                                         <?php echo esc_html(sprintf(__('Place %d: available', 'simple-booking-system'), $seat)); ?>
+                                                        <?php if ($members && strtotime($slot->starts_at . ' UTC') > time()) : ?>
+                                                            <form class="sbs-assign-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                                                <input type="hidden" name="action" value="sbs_admin_book">
+                                                                <input type="hidden" name="slot_id" value="<?php echo esc_attr($slot->slot_id); ?>">
+                                                                <input type="hidden" name="seat_number" value="<?php echo esc_attr($seat); ?>">
+                                                                <?php wp_nonce_field('sbs_admin_book_' . $slot->slot_id . '_' . $seat); ?>
+                                                                <label>
+                                                                    <?php esc_html_e('Assign member', 'simple-booking-system'); ?>
+                                                                    <select required name="member_id">
+                                                                        <option value=""><?php esc_html_e('Select a member', 'simple-booking-system'); ?></option>
+                                                                        <?php foreach ($members as $member) : ?>
+                                                                            <option value="<?php echo esc_attr($member->id); ?>"><?php echo esc_html(trim($member->first_name . ' ' . $member->last_name) . ' (' . $member->email . ')'); ?></option>
+                                                                        <?php endforeach; ?>
+                                                                    </select>
+                                                                </label>
+                                                                <button type="submit" class="button"><?php esc_html_e('Assign', 'simple-booking-system'); ?></button>
+                                                            </form>
+                                                        <?php endif; ?>
                                                     <?php endif; ?>
                                                 </div>
                                             <?php endfor; ?>
@@ -784,6 +804,54 @@ final class Simple_Booking_System
         $this->redirect_admin('sbs-schedule', 'slot_removed', ['sent' => $sent, 'failed' => $failed]);
     }
 
+    public function admin_book_slot(): void
+    {
+        $this->require_capability();
+        $slot_id = absint($_POST['slot_id'] ?? 0);
+        $seat_number = absint($_POST['seat_number'] ?? 0);
+        check_admin_referer('sbs_admin_book_' . $slot_id . '_' . $seat_number);
+
+        $member_id = absint($_POST['member_id'] ?? 0);
+        if (!$slot_id || !$seat_number || !$member_id) {
+            $this->redirect_admin('sbs-schedule', 'action_failed');
+        }
+
+        global $wpdb;
+        $slot = $wpdb->get_row($wpdb->prepare(
+            "SELECT id, starts_at, ends_at, people_needed FROM {$this->slots_table} WHERE id = %d",
+            $slot_id
+        ));
+        $member = $wpdb->get_row($wpdb->prepare(
+            "SELECT id, first_name, email FROM {$this->members_table} WHERE id = %d",
+            $member_id
+        ));
+        if (!$slot || !$member || $seat_number > (int) $slot->people_needed || strtotime($slot->starts_at . ' UTC') <= time()) {
+            $this->redirect_admin('sbs-schedule', 'action_failed');
+        }
+
+        $inserted = $wpdb->insert($this->bookings_table, [
+            'slot_id' => $slot_id,
+            'seat_number' => $seat_number,
+            'member_id' => $member_id,
+            'booked_at' => current_time('mysql', true),
+        ], ['%d', '%d', '%d', '%s']);
+        if (!$inserted) {
+            $already_booked = $wpdb->get_var($wpdb->prepare(
+                "SELECT id FROM {$this->bookings_table} WHERE slot_id = %d AND seat_number = %d",
+                $slot_id,
+                $seat_number
+            ));
+            $this->redirect_admin('sbs-schedule', $already_booked ? 'seat_unavailable' : 'action_failed');
+        }
+
+        $this->redirect_admin(
+            'sbs-schedule',
+            $this->send_booking_confirmation_email($member, $slot, $seat_number)
+                ? 'admin_booking_confirmed'
+                : 'admin_booking_email_failed'
+        );
+    }
+
     public function cancel_booking(): void
     {
         $id = $this->verify_admin_action('sbs_cancel_booking');
@@ -930,16 +998,7 @@ final class Simple_Booking_System
             $this->redirect_invite($token, $already_booked ? 'slot_unavailable' : 'booking_failed');
         }
 
-        $date = $this->format_slot_interval($slot->starts_at, $slot->ends_at);
-        $subject = sprintf(__('Booking confirmed: %s', 'simple-booking-system'), $date);
-        $message = sprintf(
-            __("Hello %1\$s,\n\nYour booking for %2\$s (place %3\$d of %4\$d) is confirmed.\n\nThank you.", 'simple-booking-system'),
-            $member->first_name,
-            $date,
-            $seat_number,
-            $slot->people_needed
-        );
-        $mail_sent = wp_mail($member->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8']);
+        $mail_sent = $this->send_booking_confirmation_email($member, $slot, $seat_number);
         $this->redirect_invite($token, $mail_sent ? 'booking_confirmed' : 'booking_email_failed');
     }
 
@@ -1221,6 +1280,9 @@ final class Simple_Booking_System
             'slot_added' => __('Time slot added.', 'simple-booking-system'),
             'slot_exists' => __('That date and time already exists or could not be saved.', 'simple-booking-system'),
             'slot_removed' => __('Time slot removed.', 'simple-booking-system'),
+            'admin_booking_confirmed' => __('Member assigned to the time slot. A confirmation email was sent.', 'simple-booking-system'),
+            'admin_booking_email_failed' => __('Member assigned to the time slot, but the confirmation email could not be sent.', 'simple-booking-system'),
+            'seat_unavailable' => __('That place is no longer available. Please refresh the schedule and try again.', 'simple-booking-system'),
             'booking_cancelled' => __('Booking canceled. A cancellation email was sent.', 'simple-booking-system'),
             'booking_cancelled_email_failed' => __('Booking canceled, but the cancellation email could not be sent.', 'simple-booking-system'),
             'slot_capacity_updated' => __('The number of places for this time slot has been updated.', 'simple-booking-system'),
@@ -1306,6 +1368,21 @@ final class Simple_Booking_System
         );
 
         return wp_mail($booking->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8']);
+    }
+
+    private function send_booking_confirmation_email(object $member, object $slot, int $seat_number): bool
+    {
+        $date = $this->format_slot_interval($slot->starts_at, $slot->ends_at);
+        $subject = sprintf(__('Booking confirmed: %s', 'simple-booking-system'), $date);
+        $message = sprintf(
+            __("Hello %1\$s,\n\nYour booking for %2\$s (place %3\$d of %4\$d) is confirmed.\n\nThank you.", 'simple-booking-system'),
+            $member->first_name,
+            $date,
+            $seat_number,
+            (int) $slot->people_needed
+        );
+
+        return wp_mail($member->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8']);
     }
 
     private function redirect_admin(string $page, string $notice, array $extra = []): void
