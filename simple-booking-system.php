@@ -510,7 +510,8 @@ final class Simple_Booking_System
         $english_default_body = "Hello [first-name],\n\nPlease choose one or more available times using your personal booking link:\n\n[invite-link]\n\nWe look forward to seeing you.";
         $default_body = __($english_default_body, 'simple-booking-system');
         $body = get_option('sbs_email_body', $default_body);
-        if ($body === $english_default_body) {
+        $normalized_body = str_replace(["\r\n", "\r"], "\n", trim($body));
+        if ($normalized_body === $english_default_body) {
             $body = $default_body;
         }
         ?>
