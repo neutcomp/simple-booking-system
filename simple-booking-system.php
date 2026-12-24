@@ -320,8 +320,9 @@ final class Simple_Booking_System
                 <form class="sbs-inline-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <input type="hidden" name="action" value="sbs_add_slot">
                     <?php wp_nonce_field('sbs_add_slot'); ?>
-                    <label><?php esc_html_e('Start', 'simple-booking-system'); ?> <input required type="datetime-local" name="starts_at"></label>
-                    <label><?php esc_html_e('End', 'simple-booking-system'); ?> <input required type="datetime-local" name="ends_at"></label>
+                    <label><?php esc_html_e('Date', 'simple-booking-system'); ?> <input required type="date" name="slot_date"></label>
+                    <label><?php esc_html_e('Start time', 'simple-booking-system'); ?> <input required type="time" name="start_time" step="60"></label>
+                    <label><?php esc_html_e('End time', 'simple-booking-system'); ?> <input required type="time" name="end_time" step="60"></label>
                     <?php submit_button(__('Add slot', 'simple-booking-system'), 'primary', 'submit', false); ?>
                 </form>
             </section>
@@ -553,15 +554,18 @@ final class Simple_Booking_System
     public function add_slot(): void
     {
         $this->verify_admin_action('sbs_add_slot');
-        $start_value = sanitize_text_field(wp_unslash($_POST['starts_at'] ?? ''));
-        $end_value = sanitize_text_field(wp_unslash($_POST['ends_at'] ?? ''));
-        $start = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $start_value, wp_timezone());
-        $end = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $end_value, wp_timezone());
+        $date_value = sanitize_text_field(wp_unslash($_POST['slot_date'] ?? ''));
+        $start_time = sanitize_text_field(wp_unslash($_POST['start_time'] ?? ''));
+        $end_time = sanitize_text_field(wp_unslash($_POST['end_time'] ?? ''));
+        $start_value = $date_value . ' ' . $start_time;
+        $end_value = $date_value . ' ' . $end_time;
+        $start = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $start_value, wp_timezone());
+        $end = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $end_value, wp_timezone());
         if (
             !$start
             || !$end
-            || $start->format('Y-m-d\TH:i') !== $start_value
-            || $end->format('Y-m-d\TH:i') !== $end_value
+            || $start->format('Y-m-d H:i') !== $start_value
+            || $end->format('Y-m-d H:i') !== $end_value
             || $end <= $start
         ) {
             $this->redirect_admin('sbs-schedule', 'invalid_datetime');
