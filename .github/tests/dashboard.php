@@ -14,7 +14,13 @@ function add_shortcode($tag, $callback) {}
 function register_activation_hook($file, $callback) {}
 function register_deactivation_hook($file, $callback) {}
 function add_menu_page(...$args) {}
-function add_submenu_page(...$args) { $GLOBALS['menus'][$args[4]] = $args; }
+function add_submenu_page(...$args) {
+    $menus = $GLOBALS['menus'];
+    $position = $args[6] ?? count($menus);
+    $GLOBALS['menus'] = array_slice($menus, 0, $position, true)
+        + [$args[4] => $args]
+        + array_slice($menus, $position, null, true);
+}
 function __($message, $domain) { return $message; }
 function esc_html($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); }
 function esc_html__($message, $domain) { return esc_html($message); }
@@ -129,6 +135,7 @@ function column(DOMXPath $page, int $table, int $column): array {
 
 try {
     $plugin->register_admin_menu();
+    check(array_keys($menus) === ['sbs-dashboard', 'simple-booking-system', 'sbs-schedule', 'sbs-email'], 'Dashboard must be the first submenu item, followed by Members, Schedule and Email members.');
     check($menus['sbs-dashboard'][3] === 'manage_simple_bookings', 'Dashboard menu must use the existing booking capability.');
     check($menus['simple-booking-system'][5][1] === 'render_members_page', 'Existing members route must be preserved.');
 

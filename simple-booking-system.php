@@ -319,7 +319,7 @@ final class Simple_Booking_System
         );
 
         add_submenu_page('simple-booking-system', __('Members', 'simple-booking-system'), __('Members', 'simple-booking-system'), self::CAPABILITY, 'simple-booking-system', [$this, 'render_members_page']);
-        add_submenu_page('simple-booking-system', __('Dashboard', 'simple-booking-system'), __('Dashboard', 'simple-booking-system'), self::CAPABILITY, 'sbs-dashboard', [$this, 'render_dashboard_page']);
+        add_submenu_page('simple-booking-system', __('Dashboard', 'simple-booking-system'), __('Dashboard', 'simple-booking-system'), self::CAPABILITY, 'sbs-dashboard', [$this, 'render_dashboard_page'], 0);
         add_submenu_page('simple-booking-system', __('Schedule', 'simple-booking-system'), __('Schedule', 'simple-booking-system'), self::CAPABILITY, 'sbs-schedule', [$this, 'render_schedule_page']);
         add_submenu_page('simple-booking-system', __('Email members', 'simple-booking-system'), __('Email members', 'simple-booking-system'), self::CAPABILITY, 'sbs-email', [$this, 'render_email_page']);
     }
