@@ -913,7 +913,8 @@ final class Simple_Booking_System
                                 $is_booked = isset($slot_data['booked_seats'][$seat_number]);
                                 ?>
                                 <article class="sbs-slot-card <?php echo $is_booked ? 'is-booked' : 'is-available'; ?>">
-                                    <strong><?php echo esc_html($this->format_slot_interval($row->starts_at, $row->ends_at)); ?></strong>
+                                    <strong><?php echo esc_html(wp_date('l j F Y', strtotime($row->starts_at . ' UTC'))); ?></strong>
+                                    <span><?php echo esc_html($this->format_time_interval($row->starts_at, $row->ends_at)); ?></span>
                                     <span><?php echo esc_html(sprintf(__('Place %1$d of %2$d', 'simple-booking-system'), $seat_number, $row->people_needed)); ?></span>
                                     <?php if ($is_booked) : ?>
                                         <span class="sbs-status sbs-booked"><?php esc_html_e('Booked', 'simple-booking-system'); ?></span>
