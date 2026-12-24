@@ -6,7 +6,7 @@ define('DB_NAME', 'sbs_test');
 define('MINUTE_IN_SECONDS', 60);
 
 $actions = [];
-$options = ['sbs_version' => '1.4.0', 'date_format' => 'Y-m-d', 'time_format' => 'H:i'];
+$options = ['sbs_version' => '1.5.0', 'date_format' => 'Y-m-d', 'time_format' => 'H:i'];
 $scheduled = [];
 $mail = [];
 $mail_results = [];

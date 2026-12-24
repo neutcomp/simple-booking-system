@@ -75,6 +75,11 @@
     min-height: 120px;
 }
 
+.sbs-calendar-day.is-outside-season {
+    color: #8c8f94;
+    background: #f6f7f7;
+}
+
 .sbs-calendar-day.is-empty {
     background: #f6f7f7;
 }

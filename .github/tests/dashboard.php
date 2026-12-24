@@ -44,6 +44,8 @@ function current_time($format, $gmt = false) {
 function wp_date($format, $timestamp) {
     return (new DateTimeImmutable('@' . $timestamp))->setTimezone($GLOBALS['now']->getTimezone())->format($format);
 }
+function esc_attr_e($message, $domain) { echo esc_attr($message); }
+function absint($value) { return abs((int) $value); }
 function number_format_i18n($number, $decimals) { return number_format($number, $decimals, ',', '.'); }
 function check($condition, $message): void {
     if (!$condition) {
@@ -66,6 +68,7 @@ $wpdb = new class {
         $this->db->exec('CREATE TABLE wp_sbs_members (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT, invite_disabled INTEGER, email TEXT)');
         $this->db->exec('CREATE TABLE wp_sbs_slots (id INTEGER PRIMARY KEY, starts_at TEXT, ends_at TEXT, people_needed INTEGER)');
         $this->db->exec('CREATE TABLE wp_sbs_bookings (id INTEGER PRIMARY KEY, slot_id INTEGER, member_id INTEGER, seat_number INTEGER)');
+        $this->db->exec('CREATE TABLE wp_sbs_seasons (id INTEGER PRIMARY KEY, title TEXT, start_date TEXT, end_date TEXT)');
     }
 
     public function prepare($sql, ...$args): string {
@@ -114,8 +117,9 @@ function dashboard(array $parameters = []): DOMXPath {
     return new DOMXPath($document);
 }
 
-function schedule(): DOMXPath {
+function schedule(array $parameters = []): DOMXPath {
     global $plugin;
+    $_GET = $parameters;
     ob_start();
     try {
         $plugin->render_schedule_page();
@@ -139,7 +143,7 @@ function column(DOMXPath $page, int $table, int $column): array {
 
 try {
     $plugin->register_admin_menu();
-    check(array_keys($menus) === ['sbs-dashboard', 'simple-booking-system', 'sbs-schedule', 'sbs-email'], 'Dashboard must be the first submenu item, followed by Members, Schedule and Email members.');
+    check(array_keys($menus) === ['sbs-dashboard', 'simple-booking-system', 'sbs-seasons', 'sbs-schedule', 'sbs-email'], 'Dashboard must be the first submenu item, followed by Members, Seasons, Schedule and Email members.');
     check($menus['sbs-dashboard'][3] === 'manage_simple_bookings', 'Dashboard menu must use the existing booking capability.');
     check($menus['simple-booking-system'][5][1] === 'render_members_page', 'Existing members route must be preserved.');
 
@@ -161,7 +165,26 @@ try {
     $wpdb->db->exec('DELETE FROM wp_sbs_bookings WHERE id = 8');
     $wpdb->db->exec('DELETE FROM wp_sbs_slots WHERE id = 7');
 
+    $wpdb->db->exec("INSERT INTO wp_sbs_seasons VALUES (1, 'Spring', '2030-03-30', '2030-04-01'), (2, 'One day', '2030-03-31', '2030-03-31')");
+    $events = '//div[contains(concat(" ", normalize-space(@class), " "), " sbs-calendar-event ")]';
+    $months = '//div[@class="sbs-admin-month"]';
     $page = schedule();
+    check($page->query($events)->length === 0 && $page->query($months)->length === 0, 'No calendar or bookings may show before a season is selected.');
+    check($page->query('//select[@name="sbs_season"]/option')->length === 3, 'Every season must be selectable.');
+
+    $page = schedule(['sbs_season' => '2']);
+    check($page->query($events)->length === 1 && $page->query($months)->length === 1, 'Only slots on the season days (site timezone) may show.');
+    check($page->query('//div[@class="sbs-calendar-day is-outside-season"]')->length === 30, 'Days outside the season must be marked.');
+
+    $parse_season = new ReflectionMethod($plugin, 'parse_season');
+    $parse_season->setAccessible(true);
+    check($parse_season->invoke($plugin, 'Summer', '2030-06-01', '2030-06-01') !== null, 'A one-day season is valid.');
+    foreach ([['', '2030-06-01', '2030-06-02'], ['x', '2030-06-02', '2030-06-01'], ['x', '2030-02-30', '2030-06-01'], ['x', '2030-01-01', '2230-01-01']] as $invalid) {
+        check($parse_season->invoke($plugin, ...$invalid) === null, 'Invalid season must be rejected: ' . implode(',', $invalid));
+    }
+
+    $page = schedule(['sbs_season' => '1']);
+    check($page->query($months)->length === 2, 'The calendar must span every month of the season.');
     foreach (['is-empty' => 'No bookings', 'is-partial' => 'Partially booked', 'is-full' => 'Fully booked'] as $class => $label) {
         check($page->query('//span[@class="sbs-status ' . $class . '" and text()="' . $label . '"]')->length === 1, 'Admin legend must explain the ' . $label . ' colour.');
     }
