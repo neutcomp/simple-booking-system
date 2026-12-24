@@ -50,6 +50,7 @@ final class Simple_Booking_System
         add_action('admin_post_sbs_toggle_member', [$this, 'toggle_member']);
         add_action('admin_post_sbs_bulk_member_invites', [$this, 'bulk_member_invites']);
         add_action('admin_post_sbs_add_slot', [$this, 'add_slot']);
+        add_action('admin_post_sbs_import_slots_csv', [$this, 'import_slots_csv']);
         add_action('admin_post_sbs_admin_book', [$this, 'admin_book_slot']);
         add_action('admin_post_sbs_update_slot_capacity', [$this, 'update_slot_capacity']);
         add_action('admin_post_sbs_cancel_booking', [$this, 'cancel_booking']);
@@ -627,6 +628,16 @@ final class Simple_Booking_System
                     <?php submit_button(__('Add slot', 'simple-booking-system'), 'primary', 'submit', false); ?>
                 </form>
             </section>
+            <section class="sbs-panel">
+                <h2><?php esc_html_e('Import time slots from CSV', 'simple-booking-system'); ?></h2>
+                <p><?php esc_html_e('Use columns date, start time, end time, number of people, for example 2030-05-01,09:00,12:00,2. Dates may also be written as day-month-year. A header row starting with "date" is optional.', 'simple-booking-system'); ?></p>
+                <form class="sbs-inline-form" method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <input type="hidden" name="action" value="sbs_import_slots_csv">
+                    <?php wp_nonce_field('sbs_import_slots_csv'); ?>
+                    <input required type="file" name="slots_csv" accept=".csv,text/csv">
+                    <?php submit_button(__('Import CSV', 'simple-booking-system'), 'secondary', 'submit', false); ?>
+                </form>
+            </section>
             <h2><?php esc_html_e('Calendar and bookings', 'simple-booking-system'); ?></h2>
             <p><span class="sbs-status sbs-available"><?php esc_html_e('Available', 'simple-booking-system'); ?></span> <span class="sbs-status sbs-booked"><?php esc_html_e('Booked', 'simple-booking-system'); ?></span></p>
             <?php if (!$rows) : ?>
@@ -941,11 +952,98 @@ final class Simple_Booking_System
         $start_time = sanitize_text_field(wp_unslash($_POST['start_time'] ?? ''));
         $end_time = sanitize_text_field(wp_unslash($_POST['end_time'] ?? ''));
         $people_needed_value = sanitize_text_field(wp_unslash($_POST['people_needed'] ?? ''));
-        $people_needed = filter_var($people_needed_value, FILTER_VALIDATE_INT, [
+        $slot = $this->parse_slot($date_value, $start_time, $end_time, $people_needed_value);
+        if ($slot === null) {
+            $this->redirect_admin('sbs-schedule', 'invalid_datetime');
+        }
+
+        $this->redirect_admin('sbs-schedule', $this->insert_slot($slot) ? 'slot_added' : 'slot_exists');
+    }
+
+    public function import_slots_csv(): void
+    {
+        $this->verify_admin_action('sbs_import_slots_csv');
+        if (empty($_FILES['slots_csv']['tmp_name']) || !is_uploaded_file($_FILES['slots_csv']['tmp_name'])) {
+            $this->redirect_admin('sbs-schedule', 'csv_upload_failed');
+        }
+
+        $handle = fopen($_FILES['slots_csv']['tmp_name'], 'r');
+        if (!$handle) {
+            $this->redirect_admin('sbs-schedule', 'csv_read_failed');
+        }
+
+        $result = $this->import_slot_rows($handle);
+        fclose($handle);
+
+        if ($result === null) {
+            $this->redirect_admin('sbs-schedule', 'csv_empty');
+        }
+        $this->redirect_admin('sbs-schedule', 'slots_imported', $result);
+    }
+
+    private function import_slot_rows($handle): ?array
+    {
+        global $wpdb;
+
+        $first_line = (string) fgets($handle);
+        $delimiter = substr_count($first_line, ';') > substr_count($first_line, ',') ? ';' : ',';
+        rewind($handle);
+
+        $counts = ['count' => 0, 'existing' => 0, 'invalid' => 0, 'failed' => 0];
+        $is_first_row = true;
+        while (($row = fgetcsv($handle, 0, $delimiter, '"', '')) !== false) {
+            $row = array_map(static fn($value) => trim((string) $value), $row);
+            if ($is_first_row) {
+                $row[0] = preg_replace('/^\xEF\xBB\xBF/', '', $row[0]);
+            }
+            if (implode('', $row) === '') {
+                continue;
+            }
+            if ($is_first_row) {
+                $is_first_row = false;
+                if (in_array(strtolower($row[0]), ['date', 'datum'], true)) {
+                    continue;
+                }
+            }
+
+            [$date, $start_time, $end_time, $people_needed] = array_pad($row, 4, '');
+            // Spreadsheets often export day-month-year dates and times such as 9:00 or 09:00:00.
+            if (preg_match('/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/', $date, $parts)) {
+                $date = sprintf('%04d-%02d-%02d', $parts[3], $parts[2], $parts[1]);
+            }
+            $slot = $this->parse_slot($date, $this->normalize_csv_time($start_time), $this->normalize_csv_time($end_time), $people_needed);
+            if ($slot === null) {
+                $counts['invalid']++;
+                continue;
+            }
+
+            if ($wpdb->get_var($wpdb->prepare("SELECT id FROM {$this->slots_table} WHERE starts_at = %s", $slot['starts_at']))) {
+                $counts['existing']++;
+            } elseif ($this->insert_slot($slot)) {
+                $counts['count']++;
+            } else {
+                error_log('Simple Booking System could not import a time slot: ' . $wpdb->last_error);
+                $counts['failed']++;
+            }
+        }
+
+        return $is_first_row ? null : $counts;
+    }
+
+    private function normalize_csv_time(string $time): string
+    {
+        return preg_match('/^(\d{1,2}):(\d{2})(?::00)?$/', $time, $parts)
+            ? sprintf('%02d:%02d', $parts[1], $parts[2])
+            : $time;
+    }
+
+    private function parse_slot(string $date, string $start_time, string $end_time, string $people): ?array
+    {
+        $people_needed = filter_var($people, FILTER_VALIDATE_INT, [
             'options' => ['min_range' => 1, 'max_range' => 100],
         ]);
-        $start_value = $date_value . ' ' . $start_time;
-        $end_value = $date_value . ' ' . $end_time;
+        $start_value = $date . ' ' . $start_time;
+        $end_value = $date . ' ' . $end_time;
         $start = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $start_value, wp_timezone());
         $end = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $end_value, wp_timezone());
         if (
@@ -956,17 +1054,24 @@ final class Simple_Booking_System
             || $end <= $start
             || $people_needed === false
         ) {
-            $this->redirect_admin('sbs-schedule', 'invalid_datetime');
+            return null;
         }
 
-        global $wpdb;
-        $result = $wpdb->insert($this->slots_table, [
+        return [
             'starts_at' => $start->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
             'ends_at' => $end->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
             'people_needed' => $people_needed,
-            'created_at' => current_time('mysql', true),
-        ], ['%s', '%s', '%d', '%s']);
-        $this->redirect_admin('sbs-schedule', $result ? 'slot_added' : 'slot_exists');
+        ];
+    }
+
+    private function insert_slot(array $slot): bool
+    {
+        global $wpdb;
+        return (bool) $wpdb->insert(
+            $this->slots_table,
+            $slot + ['created_at' => current_time('mysql', true)],
+            ['%s', '%s', '%d', '%s']
+        );
     }
 
     public function delete_slot(): void
@@ -1516,6 +1621,14 @@ final class Simple_Booking_System
                 __('CSV import complete: %1$d imported, %2$d skipped (invalid rows or existing email addresses).', 'simple-booking-system'),
                 absint($_GET['count'] ?? 0),
                 absint($_GET['skipped'] ?? 0)
+            );
+        } elseif ($notice === 'slots_imported') {
+            $message = sprintf(
+                __('CSV import complete: %1$d time slots added, %2$d already existed, %3$d invalid rows, %4$d could not be saved.', 'simple-booking-system'),
+                absint($_GET['count'] ?? 0),
+                absint($_GET['existing'] ?? 0),
+                absint($_GET['invalid'] ?? 0),
+                absint($_GET['failed'] ?? 0)
             );
         } elseif ($notice === 'email_sent') {
             $message = sprintf(

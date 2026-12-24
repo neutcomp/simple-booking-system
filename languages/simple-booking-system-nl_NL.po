@@ -480,6 +480,16 @@ msgstr "Dit onderdeel verwijderen?"
 msgid "Every 30 minutes"
 msgstr "Elke 30 minuten"
 
+msgid "Import time slots from CSV"
+msgstr "Tijdsloten importeren uit CSV"
+
+msgid "Use columns date, start time, end time, number of people, for example 2030-05-01,09:00,12:00,2. Dates may also be written as day-month-year. A header row starting with \"date\" is optional."
+msgstr "Gebruik de kolommen datum, begintijd, eindtijd, aantal personen, bijvoorbeeld 2030-05-01,09:00,12:00,2. Datums mogen ook als dag-maand-jaar worden geschreven. Een kopregel die met \"datum\" of \"date\" begint is optioneel."
+
+#, php-format
+msgid "CSV import complete: %1$d time slots added, %2$d already existed, %3$d invalid rows, %4$d could not be saved."
+msgstr "CSV-import voltooid: %1$d tijdsloten toegevoegd, %2$d bestonden al, %3$d ongeldige regels, %4$d konden niet worden opgeslagen."
+
 #, php-format
 msgid "Booking reminder: %s"
 msgstr "Herinnering aan uw boeking: %s"
