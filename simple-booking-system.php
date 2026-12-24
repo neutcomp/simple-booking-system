@@ -396,7 +396,13 @@ final class Simple_Booking_System
             $this->redirect_admin('simple-booking-system', 'csv_read_failed');
         }
 
-        $first_row = fgetcsv($handle);
+        $comma_row = fgetcsv($handle, 0, ',', '"', '');
+        rewind($handle);
+        $semicolon_row = fgetcsv($handle, 0, ';', '"', '');
+        rewind($handle);
+
+        $delimiter = $this->csv_row_score($semicolon_row) > $this->csv_row_score($comma_row) ? ';' : ',';
+        $first_row = fgetcsv($handle, 0, $delimiter, '"', '');
         if ($first_row === false) {
             fclose($handle);
             $this->redirect_admin('simple-booking-system', 'csv_empty');
@@ -426,7 +432,7 @@ final class Simple_Booking_System
                 $row = $pending_row;
                 $pending_row = null;
             } else {
-                $row = fgetcsv($handle);
+                $row = fgetcsv($handle, 0, $delimiter, '"', '');
             }
             if ($row === false) {
                 break;
@@ -439,7 +445,7 @@ final class Simple_Booking_System
             $first_name = sanitize_text_field(trim((string) $row[$first_index]));
             $last_name = sanitize_text_field(trim((string) $row[$last_index]));
             $email = sanitize_email(trim((string) $row[$email_index]));
-            if ($first_name === '' || $last_name === '' || !is_email($email)) {
+            if ($first_name === '' || !is_email($email)) {
                 $skipped++;
                 continue;
             }
@@ -691,7 +697,7 @@ final class Simple_Booking_System
             foreach ($rows as $row) {
                 $key = function_exists('mb_strtolower') ? mb_strtolower($row->first_name) : strtolower($row->first_name);
                 $name = $row->first_name;
-                if ($first_names[$key] > 1) {
+                if ($first_names[$key] > 1 && $row->last_name !== '') {
                     $initial = function_exists('mb_substr') ? mb_substr($row->last_name, 0, 1) : substr($row->last_name, 0, 1);
                     $name .= ' ' . (function_exists('mb_strtoupper') ? mb_strtoupper($initial) : strtoupper($initial));
                 }
@@ -922,6 +928,29 @@ final class Simple_Booking_System
             }
         }
         return -1;
+    }
+
+    private function csv_row_score($row): int
+    {
+        if (!is_array($row)) {
+            return PHP_INT_MIN;
+        }
+
+        $normalized = array_map(static fn($value) => strtolower(trim((string) $value)), $row);
+        if (isset($normalized[0])) {
+            $normalized[0] = preg_replace('/^\xEF\xBB\xBF/', '', $normalized[0]);
+        }
+        $has_header = in_array('email', $normalized, true)
+            && (in_array('firstname', $normalized, true) || in_array('first_name', $normalized, true));
+        if ($has_header) {
+            return 100;
+        }
+
+        $score = count($row) >= 3 ? 1 : 0;
+        if (isset($row[2]) && is_email(trim((string) $row[2]))) {
+            $score += 10;
+        }
+        return $score;
     }
 }
 
