@@ -616,28 +616,30 @@ final class Simple_Booking_System
         <div class="wrap sbs-admin">
             <h1><?php esc_html_e('Schedule', 'simple-booking-system'); ?></h1>
             <?php $this->render_notice(); ?>
-            <section class="sbs-panel">
-                <h2><?php esc_html_e('Add a time slot', 'simple-booking-system'); ?></h2>
-                <form class="sbs-inline-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                    <input type="hidden" name="action" value="sbs_add_slot">
-                    <?php wp_nonce_field('sbs_add_slot'); ?>
-                    <label><?php esc_html_e('Date', 'simple-booking-system'); ?> <input required type="date" name="slot_date" min="<?php echo esc_attr(wp_date('Y-m-d', time())); ?>"></label>
-                    <label><?php esc_html_e('Start time', 'simple-booking-system'); ?> <input required type="time" name="start_time" step="60"></label>
-                    <label><?php esc_html_e('End time', 'simple-booking-system'); ?> <input required type="time" name="end_time" step="60"></label>
-                    <label><?php esc_html_e('People needed', 'simple-booking-system'); ?> <input required type="number" name="people_needed" min="1" max="100" step="1" value="1"></label>
-                    <?php submit_button(__('Add slot', 'simple-booking-system'), 'primary', 'submit', false); ?>
-                </form>
-            </section>
-            <section class="sbs-panel">
-                <h2><?php esc_html_e('Import time slots from CSV', 'simple-booking-system'); ?></h2>
-                <p><?php esc_html_e('Use columns date, start time, end time, number of people, for example 2030-05-01,09:00,12:00,2. Dates may also be written as day-month-year. A header row starting with "date" is optional.', 'simple-booking-system'); ?></p>
-                <form class="sbs-inline-form" method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                    <input type="hidden" name="action" value="sbs_import_slots_csv">
-                    <?php wp_nonce_field('sbs_import_slots_csv'); ?>
-                    <input required type="file" name="slots_csv" accept=".csv,text/csv">
-                    <?php submit_button(__('Import CSV', 'simple-booking-system'), 'secondary', 'submit', false); ?>
-                </form>
-            </section>
+            <div class="sbs-admin-columns">
+                <section class="sbs-panel">
+                    <h2><?php esc_html_e('Add a time slot', 'simple-booking-system'); ?></h2>
+                    <form class="sbs-inline-form" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                        <input type="hidden" name="action" value="sbs_add_slot">
+                        <?php wp_nonce_field('sbs_add_slot'); ?>
+                        <label><?php esc_html_e('Date', 'simple-booking-system'); ?> <input required type="date" name="slot_date" min="<?php echo esc_attr(wp_date('Y-m-d', time())); ?>"></label>
+                        <label><?php esc_html_e('Start time', 'simple-booking-system'); ?> <input required type="time" name="start_time" step="60"></label>
+                        <label><?php esc_html_e('End time', 'simple-booking-system'); ?> <input required type="time" name="end_time" step="60"></label>
+                        <label><?php esc_html_e('People needed', 'simple-booking-system'); ?> <input required type="number" name="people_needed" min="1" max="100" step="1" value="1"></label>
+                        <?php submit_button(__('Add slot', 'simple-booking-system'), 'primary', 'submit', false); ?>
+                    </form>
+                </section>
+                <section class="sbs-panel">
+                    <h2><?php esc_html_e('Import time slots from CSV', 'simple-booking-system'); ?></h2>
+                    <p><?php esc_html_e('Use columns date, start time, end time, number of people, for example 2030-05-01,09:00,12:00,2. Dates may also be written as day-month-year. A header row starting with "date" is optional.', 'simple-booking-system'); ?></p>
+                    <form class="sbs-inline-form" method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                        <input type="hidden" name="action" value="sbs_import_slots_csv">
+                        <?php wp_nonce_field('sbs_import_slots_csv'); ?>
+                        <input required type="file" name="slots_csv" accept=".csv,text/csv">
+                        <?php submit_button(__('Import CSV', 'simple-booking-system'), 'secondary', 'submit', false); ?>
+                    </form>
+                </section>
+            </div>
             <h2><?php esc_html_e('Calendar and bookings', 'simple-booking-system'); ?></h2>
             <p><span class="sbs-status sbs-available"><?php esc_html_e('Available', 'simple-booking-system'); ?></span> <span class="sbs-status sbs-booked"><?php esc_html_e('Booked', 'simple-booking-system'); ?></span></p>
             <?php if (!$rows) : ?>
