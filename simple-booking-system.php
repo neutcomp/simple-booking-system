@@ -933,7 +933,7 @@ final class Simple_Booking_System
         $date = $this->format_slot_interval($slot->starts_at, $slot->ends_at);
         $subject = sprintf(__('Booking confirmed: %s', 'simple-booking-system'), $date);
         $message = sprintf(
-            __("Hello %1$s,\n\nYour booking for %2$s (place %3$d of %4$d) is confirmed.\n\nThank you.", 'simple-booking-system'),
+            __("Hello %1\$s,\n\nYour booking for %2\$s (place %3\$d of %4\$d) is confirmed.\n\nThank you.", 'simple-booking-system'),
             $member->first_name,
             $date,
             $seat_number,
@@ -1298,7 +1298,7 @@ final class Simple_Booking_System
         $date = $this->format_slot_interval($booking->starts_at, $booking->ends_at);
         $subject = sprintf(__('Booking cancelled: %s', 'simple-booking-system'), $date);
         $message = sprintf(
-            __("Hello %1$s,\n\nYour booking for %2$s (place %3$d of %4$d) has been cancelled by the organizer.\n\nPlease contact us if you have any questions.", 'simple-booking-system'),
+            __("Hello %1\$s,\n\nYour booking for %2\$s (place %3\$d of %4\$d) has been cancelled by the organizer.\n\nPlease contact us if you have any questions.", 'simple-booking-system'),
             $booking->first_name,
             $date,
             (int) $booking->seat_number,
