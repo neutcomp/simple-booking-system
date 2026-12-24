@@ -40,12 +40,14 @@
 }
 
 .sbs-admin-month {
+    overflow-x: auto;
     margin: 24px 0;
 }
 
 .sbs-admin-calendar-grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
+    min-width: 840px;
     border-top: 1px solid #dcdcde;
     border-left: 1px solid #dcdcde;
     background: #fff;
@@ -66,7 +68,7 @@
 }
 
 .sbs-calendar-day {
-    min-height: 100px;
+    min-height: 120px;
 }
 
 .sbs-calendar-day.is-empty {
@@ -143,25 +145,37 @@
 }
 
 .sbs-admin .sbs-calendar-event {
-    border-left-color: #c62828;
-    background: #fde4e4;
+    border: 1px solid #dcdcde;
+    border-left: 3px solid #2271b1;
+    border-radius: 3px;
+    background: #fff;
+    padding: 7px;
+}
+
+.sbs-admin .sbs-calendar-event.is-available {
+    border-left-color: #228b4e;
+    background: #f6fbf7;
 }
 
 .sbs-admin .sbs-calendar-event.is-booked {
-    border-left-color: #228b4e;
-    background: #e3f4e9;
+    border-left-color: #c62828;
+    background: #fff8f8;
 }
 
 .sbs-admin .sbs-seat-status {
     display: block;
-    padding: 2px 4px;
+    padding: 4px 6px;
     border-radius: 3px;
 }
 
-.sbs-admin .sbs-seat-status.is-available,
 .sbs-admin .sbs-status.sbs-available {
-    color: #8d1717;
-    background: #fde4e4;
+    color: #155d32;
+    background: #e3f4e9;
+}
+
+.sbs-admin .sbs-seat-status.is-available {
+    color: #1d5e83;
+    background: #eff6fa;
 }
 
 .sbs-admin .sbs-seat-status.is-booked,
@@ -187,7 +201,13 @@
 
 .sbs-assign-form select {
     box-sizing: border-box;
+    width: 100%;
     max-width: 100%;
+    min-width: 0;
+}
+
+.sbs-assign-form .button {
+    justify-self: start;
 }
 
 .sbs-calendar-event .button {
