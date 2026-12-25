@@ -410,14 +410,14 @@ final class Simple_Booking_System
                             <input type="hidden" name="sbs_show_unbooked" value="1">
                         <?php endif; ?>
                         <label><?php esc_html_e('Season', 'simple-booking-system'); ?>
-                            <select name="sbs_season">
+                            <select name="sbs_season" onchange="this.form.submit()">
                                 <option value="0"><?php esc_html_e('All seasons', 'simple-booking-system'); ?></option>
                                 <?php foreach ($seasons as $option) : ?>
                                     <option value="<?php echo esc_attr($option->id); ?>"<?php echo $season !== null && $season->id === $option->id ? ' selected' : ''; ?>><?php echo esc_html($this->season_option_label($option, $active_id)); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </label>
-                        <button type="submit" class="button"><?php esc_html_e('Filter', 'simple-booking-system'); ?></button>
+                        <noscript><button type="submit" class="button"><?php esc_html_e('Filter', 'simple-booking-system'); ?></button></noscript>
                     </form>
                 <?php endif; ?>
                 <div class="sbs-admin-columns">
