@@ -98,6 +98,9 @@ msgstr "Lid toevoegen"
 msgid "Import members from CSV"
 msgstr "Leden importeren uit CSV"
 
+msgid "Download example CSV"
+msgstr "Voorbeeld-CSV downloaden"
+
 msgid "Use columns firstname, lastname, email. A header row is optional."
 msgstr "Gebruik de kolommen firstname, lastname en email. Een kopregel is optioneel."
 

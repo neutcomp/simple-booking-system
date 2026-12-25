@@ -574,6 +574,7 @@ final class Simple_Booking_System
                 <section class="sbs-panel">
                     <h2><?php esc_html_e('Import members from CSV', 'simple-booking-system'); ?></h2>
                     <p><?php esc_html_e('Use columns firstname, lastname, email. A header row is optional.', 'simple-booking-system'); ?></p>
+                    <p><a class="button button-secondary" href="<?php echo esc_url(plugins_url('examples/example-members-import.csv', __FILE__)); ?>" download><?php esc_html_e('Download example CSV', 'simple-booking-system'); ?></a></p>
                     <form method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                         <input type="hidden" name="action" value="sbs_import_csv">
                         <?php wp_nonce_field('sbs_import_csv'); ?>
@@ -891,6 +892,7 @@ final class Simple_Booking_System
                 <section class="sbs-panel">
                     <h2><?php esc_html_e('Import time slots from CSV', 'simple-booking-system'); ?></h2>
                     <p><?php esc_html_e('Use columns date, start time, end time, number of people, for example 2030-05-01,09:00,12:00,2. Dates may also be written as day-month-year. A header row starting with "date" is optional.', 'simple-booking-system'); ?></p>
+                    <p><a class="button button-secondary" href="<?php echo esc_url(plugins_url('examples/example-planning-import.csv', __FILE__)); ?>" download><?php esc_html_e('Download example CSV', 'simple-booking-system'); ?></a></p>
                     <form class="sbs-inline-form" method="post" enctype="multipart/form-data" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                         <input type="hidden" name="action" value="sbs_import_slots_csv">
                         <?php wp_nonce_field('sbs_import_slots_csv'); ?>
