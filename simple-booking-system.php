@@ -2009,14 +2009,84 @@ final class Simple_Booking_System
         $date = $this->format_slot_interval($slot->starts_at, $slot->ends_at);
         $subject = sprintf(__('Booking confirmed: %s', 'simple-booking-system'), $date);
         $message = sprintf(
-            __("Hello %1\$s,\n\nYour booking for %2\$s (place %3\$d of %4\$d) is confirmed.\n\nThank you.", 'simple-booking-system'),
+            __("Hello %1\$s,\n\nYour booking for %2\$s (place %3\$d of %4\$d) is confirmed.\n\nYou can add this booking to your calendar by opening the attached calendar file.\n\nThank you.", 'simple-booking-system'),
             $member->first_name,
             $date,
             $seat_number,
             (int) $slot->people_needed
         );
 
-        return wp_mail($member->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8']);
+        $calendar_file = $this->create_booking_calendar_attachment($member, $slot, $seat_number);
+        if ($calendar_file === null) {
+            return false;
+        }
+
+        try {
+            return wp_mail($member->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8'], [$calendar_file]);
+        } finally {
+            if (is_file($calendar_file) && !unlink($calendar_file)) {
+                error_log('Simple Booking System could not remove temporary calendar file: ' . $calendar_file);
+            }
+        }
+    }
+
+    private function create_booking_calendar_attachment(object $member, object $slot, int $seat_number): ?string
+    {
+        $start = strtotime($slot->starts_at . ' UTC');
+        $end = strtotime($slot->ends_at . ' UTC');
+        if ($start === false || $end === false || $end <= $start) {
+            error_log('Simple Booking System could not create a calendar file for an invalid booking time.');
+            return null;
+        }
+
+        $uid = hash('sha256', $member->id . ':' . $slot->id . ':' . $seat_number) . '@simple-booking-system';
+        $calendar = implode("\r\n", [
+            'BEGIN:VCALENDAR',
+            'VERSION:2.0',
+            'PRODID:-//Simple Booking System//Booking//EN',
+            'CALSCALE:GREGORIAN',
+            'METHOD:PUBLISH',
+            'BEGIN:VEVENT',
+            'UID:' . $uid,
+            'DTSTAMP:' . gmdate('Ymd\THis\Z'),
+            'DTSTART:' . gmdate('Ymd\THis\Z', $start),
+            'DTEND:' . gmdate('Ymd\THis\Z', $end),
+            'SUMMARY:Booking',
+            'DESCRIPTION:' . $this->escape_icalendar_text(sprintf(
+                __('Place %1$d of %2$d', 'simple-booking-system'),
+                $seat_number,
+                (int) $slot->people_needed
+            )),
+            'END:VEVENT',
+            'END:VCALENDAR',
+            '',
+        ]);
+        $temporary_path = tempnam(sys_get_temp_dir(), 'sbs-calendar-');
+        if ($temporary_path === false) {
+            error_log('Simple Booking System could not create a temporary calendar file.');
+            return null;
+        }
+        $path = $temporary_path . '.ics';
+        if (!rename($temporary_path, $path)) {
+            unlink($temporary_path);
+            error_log('Simple Booking System could not prepare a temporary calendar file.');
+            return null;
+        }
+        if (file_put_contents($path, $calendar, LOCK_EX) !== strlen($calendar)) {
+            unlink($path);
+            error_log('Simple Booking System could not write a temporary calendar file.');
+            return null;
+        }
+        return $path;
+    }
+
+    private function escape_icalendar_text(string $text): string
+    {
+        return str_replace(
+            ["\\", ";", ",", "\r\n", "\r", "\n"],
+            ["\\\\", "\\;", "\\,", "\\n", "\\n", "\\n"],
+            $text
+        );
     }
 
     private function send_booking_reminder_email(object $booking): bool

@@ -28,7 +28,7 @@ Open **Bookings → Dashboard** to view the sections below. The season selector 
 - `[sbs_booking_calendar]` — invitation-only calendar. The activation-created page uses this shortcode; booking requires a valid `?invite=` link.
 - `[sbs_booked_dates]` — lists booked date/times from today onwards with each member’s first name, adding the last-name initial when multiple members share that first name.
 
-Bookings are exclusive: each time slot can be booked once. Members can use their personal link to book multiple slots. The plugin sends a confirmation email after each successful booking.
+Bookings are exclusive: each time slot can be booked once. Members can use their personal link to book multiple slots. The plugin sends a confirmation email after each successful booking, with an `.ics` calendar file that members can open to add the date and time to their own calendar.
 
 ## Booking reminders
 
