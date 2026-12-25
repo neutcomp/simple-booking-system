@@ -600,3 +600,45 @@ msgstr "Herinnering aan uw boeking: %s"
 #, php-format
 msgid "Hello %1$s,\n\nThis is a reminder of your booking for %2$s (place %3$d of %4$d).\n\nThank you."
 msgstr "Hallo %1$s,\n\nDit is een herinnering aan uw boeking voor %2$s (plaats %3$d van %4$d).\n\nBedankt."
+
+msgid "Email templates"
+msgstr "E-mailsjablonen"
+
+msgid "Invitation"
+msgstr "Uitnodiging"
+
+msgid "Sent from the Email members page."
+msgstr "Wordt verzonden via de pagina E-mail leden."
+
+msgid "Booking confirmation"
+msgstr "Boekingsbevestiging"
+
+msgid "Sent after a booking is made. The calendar file is attached automatically."
+msgstr "Wordt verzonden nadat een boeking is gemaakt. Het agendabestand wordt automatisch bijgevoegd."
+
+msgid "Booking cancellation"
+msgstr "Annulering van boeking"
+
+msgid "Sent when an admin cancels a booking or removes a booked time slot."
+msgstr "Wordt verzonden wanneer een beheerder een boeking annuleert of een geboekt tijdslot verwijdert."
+
+msgid "Booking reminder"
+msgstr "Boekingsherinnering"
+
+msgid "Sent automatically starting two days before a booking."
+msgstr "Wordt automatisch verzonden vanaf twee dagen vóór een boeking."
+
+msgid "Change the emails sent by the booking system. Leave a field empty to restore its default text."
+msgstr "Wijzig de e-mails die het boekingssysteem verstuurt. Laat een veld leeg om de standaardtekst te herstellen."
+
+msgid "Available placeholders:"
+msgstr "Beschikbare variabelen:"
+
+msgid "Save templates"
+msgstr "Sjablonen opslaan"
+
+msgid "Email templates saved."
+msgstr "E-mailsjablonen opgeslagen."
+
+msgid "Email templates saved, but the invitation can only be sent when its message includes [invite-link]."
+msgstr "E-mailsjablonen opgeslagen, maar de uitnodiging kan alleen worden verzonden als het bericht [invite-link] bevat."

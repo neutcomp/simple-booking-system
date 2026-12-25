@@ -63,7 +63,7 @@ $wpdb = new class {
 
     public function __construct() {
         $this->db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        $this->db->exec('CREATE TABLE wp_sbs_members (id INTEGER PRIMARY KEY, first_name TEXT, email TEXT, invite_disabled INTEGER)');
+        $this->db->exec('CREATE TABLE wp_sbs_members (id INTEGER PRIMARY KEY, first_name TEXT, email TEXT, invite_disabled INTEGER, last_name TEXT DEFAULT \'\')');
         $this->db->exec('CREATE TABLE wp_sbs_slots (id INTEGER PRIMARY KEY, starts_at TEXT, ends_at TEXT, people_needed INTEGER)');
         $this->db->exec('CREATE TABLE wp_sbs_bookings (id INTEGER PRIMARY KEY, slot_id INTEGER, member_id INTEGER, seat_number INTEGER, reminder_sent_at TEXT DEFAULT NULL)');
     }
@@ -124,7 +124,7 @@ function seed_booking(int $id, string $local_start, int $slot_id = 0, int $seat 
     $utc_start = $start->setTimezone(new DateTimeZone('UTC'));
     $statement = $wpdb->db->prepare('INSERT OR IGNORE INTO wp_sbs_slots VALUES (?, ?, ?, 2)');
     $statement->execute([$slot_id, $utc_start->format('Y-m-d H:i:s'), $utc_start->modify('+1 hour')->format('Y-m-d H:i:s')]);
-    $statement = $wpdb->db->prepare('INSERT INTO wp_sbs_members VALUES (?, ?, ?, 1)');
+    $statement = $wpdb->db->prepare('INSERT INTO wp_sbs_members (id, first_name, email, invite_disabled) VALUES (?, ?, ?, 1)');
     $statement->execute([$id, 'Member ' . $id, 'member' . $id . '@example.test']);
     $statement = $wpdb->db->prepare('INSERT INTO wp_sbs_bookings (id, slot_id, member_id, seat_number) VALUES (?, ?, ?, ?)');
     $statement->execute([$id, $slot_id, $id, $seat]);

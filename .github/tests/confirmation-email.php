@@ -11,7 +11,8 @@ function add_shortcode($tag, $callback) {}
 function register_activation_hook($file, $callback) {}
 function register_deactivation_hook($file, $callback) {}
 function __($message, $domain) { return $message; }
-function get_option($key) { return ['date_format' => 'Y-m-d', 'time_format' => 'H:i'][$key] ?? false; }
+$options = ['date_format' => 'Y-m-d', 'time_format' => 'H:i'];
+function get_option($key) { return $GLOBALS['options'][$key] ?? false; }
 function wp_date($format, $timestamp) {
     return (new DateTimeImmutable('@' . $timestamp))->setTimezone($GLOBALS['timezone'])->format($format);
 }
@@ -57,5 +58,18 @@ check(strpos($calendar, "DTSTART:20310330T003000Z\r\n") !== false, 'Calendar sta
 check(strpos($calendar, "DTEND:20310330T013000Z\r\n") !== false, 'Calendar end must use the stored UTC time.');
 check(strpos($calendar, "DESCRIPTION:Place 1 of 2\r\n") !== false, 'Calendar event must identify the booked place.');
 check(!is_file($attachment), 'Temporary calendar attachment must be removed after sending.');
+
+$options['sbs_email_confirmation_subject'] = 'See you [date]';
+$options['sbs_email_confirmation_body'] = '[full-name]: place [place]/[capacity]';
+$mail = [];
+$sender->invoke(
+    new Simple_Booking_System(),
+    (object) ['id' => 17, 'email' => 'member@example.test', 'first_name' => 'Sam', 'last_name' => 'Jones'],
+    (object) ['id' => 23, 'starts_at' => '2031-03-30 00:30:00', 'ends_at' => '2031-03-30 01:30:00', 'people_needed' => 2],
+    1
+);
+check($mail[0]['subject'] === 'See you 2031-03-30 01:30–03:30', 'Custom subject must be used with placeholders replaced.');
+check($mail[0]['message'] === 'Sam Jones: place 1/2', 'Custom message must be used with placeholders replaced.');
+check(count($mail[0]['attachments']) === 1, 'Custom template must keep the calendar attachment.');
 
 echo "PASS: confirmation email includes an importable UTC calendar event and cleans up its temporary file.\n";

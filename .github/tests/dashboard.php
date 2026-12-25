@@ -145,7 +145,7 @@ function column(DOMXPath $page, int $table, int $column): array {
 
 try {
     $plugin->register_admin_menu();
-    check(array_keys($menus) === ['sbs-dashboard', 'simple-booking-system', 'sbs-seasons', 'sbs-schedule', 'sbs-email'], 'Dashboard must be the first submenu item, followed by Members, Seasons, Schedule and Email members.');
+    check(array_keys($menus) === ['sbs-dashboard', 'simple-booking-system', 'sbs-seasons', 'sbs-schedule', 'sbs-email', 'sbs-email-templates'], 'Dashboard must be the first submenu item, followed by Members, Seasons, Schedule, Email members and Email templates.');
     check($menus['sbs-dashboard'][3] === 'manage_simple_bookings', 'Dashboard menu must use the existing booking capability.');
     check($menus['simple-booking-system'][5][1] === 'render_members_page', 'Existing members route must be preserved.');
 

@@ -21,6 +21,8 @@ final class Simple_Booking_System
     private const REMINDER_HOOK = 'sbs_send_booking_reminders';
     // Keeps a mistyped year from rendering an enormous calendar.
     private const MAX_SEASON_DAYS = 731;
+    private const INVITATION_SUBJECT = 'Book your preferred time';
+    private const INVITATION_BODY = "Hello [first-name],\n\nPlease choose one or more available times using your personal booking link:\n\n[invite-link]\n\nWe look forward to seeing you.";
 
     private string $members_table;
     private string $seasons_table;
@@ -64,6 +66,7 @@ final class Simple_Booking_System
         add_action('admin_post_sbs_cancel_booking', [$this, 'cancel_booking']);
         add_action('admin_post_sbs_delete_slot', [$this, 'delete_slot']);
         add_action('admin_post_sbs_send_mail', [$this, 'send_member_mail']);
+        add_action('admin_post_sbs_save_email_templates', [$this, 'save_email_templates']);
         add_action('admin_post_sbs_book', [$this, 'book_slot']);
         add_action('admin_post_nopriv_sbs_book', [$this, 'book_slot']);
     }
@@ -156,7 +159,7 @@ final class Simple_Booking_System
             $utc = new DateTimeZone('UTC');
             $before = $now->setTime(0, 0)->modify('+3 days')->setTimezone($utc)->format('Y-m-d H:i:s');
             $bookings = $wpdb->get_results($wpdb->prepare(
-                "SELECT b.id, b.seat_number, m.first_name, m.email, s.starts_at, s.ends_at, s.people_needed
+                "SELECT b.id, b.seat_number, m.first_name, m.last_name, m.email, s.starts_at, s.ends_at, s.people_needed
                 FROM {$this->bookings_table} b
                 INNER JOIN {$this->members_table} m ON m.id = b.member_id
                 INNER JOIN {$this->slots_table} s ON s.id = b.slot_id
@@ -342,6 +345,7 @@ final class Simple_Booking_System
         add_submenu_page('simple-booking-system', __('Seasons', 'simple-booking-system'), __('Seasons', 'simple-booking-system'), self::CAPABILITY, 'sbs-seasons', [$this, 'render_seasons_page']);
         add_submenu_page('simple-booking-system', __('Schedule', 'simple-booking-system'), __('Schedule', 'simple-booking-system'), self::CAPABILITY, 'sbs-schedule', [$this, 'render_schedule_page']);
         add_submenu_page('simple-booking-system', __('Email members', 'simple-booking-system'), __('Email members', 'simple-booking-system'), self::CAPABILITY, 'sbs-email', [$this, 'render_email_page']);
+                add_submenu_page('simple-booking-system', __('Email templates', 'simple-booking-system'), __('Email templates', 'simple-booking-system'), self::CAPABILITY, 'sbs-email-templates', [$this, 'render_email_templates_page']);
     }
 
     public function enqueue_admin_assets(string $hook): void
@@ -1050,18 +1054,7 @@ final class Simple_Booking_System
     public function render_email_page(): void
     {
         $this->require_capability();
-        $default_subject = __('Book your preferred time', 'simple-booking-system');
-        $subject = get_option('sbs_email_subject', $default_subject);
-        if ($subject === 'Book your preferred time') {
-            $subject = $default_subject;
-        }
-        $english_default_body = "Hello [first-name],\n\nPlease choose one or more available times using your personal booking link:\n\n[invite-link]\n\nWe look forward to seeing you.";
-        $default_body = __($english_default_body, 'simple-booking-system');
-        $body = get_option('sbs_email_body', $default_body);
-        $normalized_body = str_replace(["\r\n", "\r"], "\n", trim($body));
-        if ($normalized_body === $english_default_body) {
-            $body = $default_body;
-        }
+        ['subject' => $subject, 'body' => $body] = $this->get_email_template('invitation');
         ?>
         <div class="wrap sbs-admin">
             <h1><?php esc_html_e('Email members', 'simple-booking-system'); ?></h1>
@@ -1079,6 +1072,106 @@ final class Simple_Booking_System
             </section>
         </div>
         <?php
+    }
+
+    public function render_email_templates_page(): void
+    {
+        $this->require_capability();
+        $booking_placeholders = '[first-name], [last-name], [full-name], [date], [place], [capacity]';
+        $templates = [
+            'invitation' => [__('Invitation', 'simple-booking-system'), __('Sent from the Email members page.', 'simple-booking-system'), '[invite-link], [first-name], [last-name], [full-name]'],
+            'confirmation' => [__('Booking confirmation', 'simple-booking-system'), __('Sent after a booking is made. The calendar file is attached automatically.', 'simple-booking-system'), $booking_placeholders],
+            'cancellation' => [__('Booking cancellation', 'simple-booking-system'), __('Sent when an admin cancels a booking or removes a booked time slot.', 'simple-booking-system'), $booking_placeholders],
+            'reminder' => [__('Booking reminder', 'simple-booking-system'), __('Sent automatically starting two days before a booking.', 'simple-booking-system'), $booking_placeholders],
+        ];
+        ?>
+        <div class="wrap sbs-admin">
+            <h1><?php esc_html_e('Email templates', 'simple-booking-system'); ?></h1>
+            <?php $this->render_notice(); ?>
+            <p><?php esc_html_e('Change the emails sent by the booking system. Leave a field empty to restore its default text.', 'simple-booking-system'); ?></p>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                <input type="hidden" name="action" value="sbs_save_email_templates">
+                <?php wp_nonce_field('sbs_save_email_templates'); ?>
+                <?php foreach ($templates as $type => [$title, $description, $placeholders]) : ?>
+                    <?php $template = $this->get_email_template($type); ?>
+                    <section class="sbs-panel sbs-mail-panel">
+                        <h2><?php echo esc_html($title); ?></h2>
+                        <p><?php echo esc_html($description); ?></p>
+                        <p><label for="sbs-<?php echo esc_attr($type); ?>-subject"><strong><?php esc_html_e('Subject', 'simple-booking-system'); ?></strong></label><br><input id="sbs-<?php echo esc_attr($type); ?>-subject" class="large-text" maxlength="200" name="templates[<?php echo esc_attr($type); ?>][subject]" value="<?php echo esc_attr($template['subject']); ?>"></p>
+                        <p><label for="sbs-<?php echo esc_attr($type); ?>-body"><strong><?php esc_html_e('Message', 'simple-booking-system'); ?></strong></label><br><textarea id="sbs-<?php echo esc_attr($type); ?>-body" class="large-text" rows="10" name="templates[<?php echo esc_attr($type); ?>][body]"><?php echo esc_textarea($template['body']); ?></textarea></p>
+                        <p><?php esc_html_e('Available placeholders:', 'simple-booking-system'); ?> <code><?php echo esc_html($placeholders); ?></code></p>
+                    </section>
+                <?php endforeach; ?>
+                <?php submit_button(__('Save templates', 'simple-booking-system')); ?>
+            </form>
+        </div>
+        <?php
+    }
+
+    public function save_email_templates(): void
+    {
+        $this->verify_admin_action('sbs_save_email_templates');
+
+        foreach ($this->get_default_email_templates() as $type => $defaults) {
+            foreach ($defaults as $field => $default) {
+                $value = wp_unslash($_POST['templates'][$type][$field] ?? '');
+                $value = $field === 'body' ? sanitize_textarea_field($value) : sanitize_text_field($value);
+                // Unchanged text is not stored, so it keeps following the site language.
+                if ($value === '' || str_replace(["\r\n", "\r"], "\n", $value) === $default) {
+                    delete_option($this->email_option_name($type, $field));
+                } else {
+                    update_option($this->email_option_name($type, $field), $value);
+                }
+            }
+        }
+
+        $has_link = strpos($this->get_email_template('invitation')['body'], '[invite-link]') !== false;
+        $this->redirect_admin('sbs-email-templates', $has_link ? 'templates_saved' : 'templates_need_invite');
+    }
+
+    private function get_default_email_templates(): array
+    {
+        // Reuses the translated format strings, with their arguments shown as editable placeholders.
+        $tokens = ['%1$s' => '[first-name]', '%2$s' => '[date]', '%3$d' => '[place]', '%4$d' => '[capacity]'];
+
+        return [
+            'invitation' => [
+                'subject' => __(self::INVITATION_SUBJECT, 'simple-booking-system'),
+                'body' => __(self::INVITATION_BODY, 'simple-booking-system'),
+            ],
+            'confirmation' => [
+                'subject' => strtr(__('Booking confirmed: %s', 'simple-booking-system'), ['%s' => '[date]']),
+                'body' => strtr(__("Hello %1\$s,\n\nYour booking for %2\$s (place %3\$d of %4\$d) is confirmed.\n\nYou can add this booking to your calendar by opening the attached calendar file.\n\nThank you.", 'simple-booking-system'), $tokens),
+            ],
+            'cancellation' => [
+                'subject' => strtr(__('Booking cancelled: %s', 'simple-booking-system'), ['%s' => '[date]']),
+                'body' => strtr(__("Hello %1\$s,\n\nYour booking for %2\$s (place %3\$d of %4\$d) has been cancelled by the organizer.\n\nPlease contact us if you have any questions.", 'simple-booking-system'), $tokens),
+            ],
+            'reminder' => [
+                'subject' => strtr(__('Booking reminder: %s', 'simple-booking-system'), ['%s' => '[date]']),
+                'body' => strtr(__("Hello %1\$s,\n\nThis is a reminder of your booking for %2\$s (place %3\$d of %4\$d).\n\nThank you.", 'simple-booking-system'), $tokens),
+            ],
+        ];
+    }
+
+    private function email_option_name(string $type, string $field): string
+    {
+        // The invitation keeps the option names used since before the other templates were editable.
+        return $type === 'invitation' ? 'sbs_email_' . $field : 'sbs_email_' . $type . '_' . $field;
+    }
+
+    private function get_email_template(string $type): array
+    {
+        $template = $this->get_default_email_templates()[$type];
+        $english_invitation = ['subject' => self::INVITATION_SUBJECT, 'body' => self::INVITATION_BODY];
+        foreach (array_keys($template) as $field) {
+            $stored = (string) get_option($this->email_option_name($type, $field));
+            $untranslated = $type === 'invitation' && str_replace(["\r\n", "\r"], "\n", trim($stored)) === $english_invitation[$field];
+            if ($stored !== '' && !$untranslated) {
+                $template[$field] = $stored;
+            }
+        }
+        return $template;
     }
 
     public function save_member(): void
@@ -1378,7 +1471,7 @@ final class Simple_Booking_System
         }
 
         $bookings = $wpdb->get_results($wpdb->prepare(
-            "SELECT b.id, b.seat_number, m.first_name, m.email
+            "SELECT b.id, b.seat_number, m.first_name, m.last_name, m.email
             FROM {$this->bookings_table} b
             INNER JOIN {$this->members_table} m ON m.id = b.member_id
             WHERE b.slot_id = %d",
@@ -1433,7 +1526,7 @@ final class Simple_Booking_System
             $slot_id
         ));
         $member = $wpdb->get_row($wpdb->prepare(
-            "SELECT id, first_name, email FROM {$this->members_table} WHERE id = %d",
+            "SELECT id, first_name, last_name, email FROM {$this->members_table} WHERE id = %d",
             $member_id
         ));
         if (!$slot || !$member || $seat_number > (int) $slot->people_needed || strtotime($slot->starts_at . ' UTC') <= time()) {
@@ -1472,7 +1565,7 @@ final class Simple_Booking_System
 
         global $wpdb;
         $booking = $wpdb->get_row($wpdb->prepare(
-            "SELECT b.id, b.seat_number, m.first_name, m.email, s.starts_at, s.ends_at, s.people_needed
+            "SELECT b.id, b.seat_number, m.first_name, m.last_name, m.email, s.starts_at, s.ends_at, s.people_needed
             FROM {$this->bookings_table} b
             INNER JOIN {$this->members_table} m ON m.id = b.member_id
             INNER JOIN {$this->slots_table} s ON s.id = b.slot_id
@@ -1914,6 +2007,8 @@ final class Simple_Booking_System
             'invalid_datetime' => __('Enter a valid start and end time, and choose between 1 and 100 people. The start must be in the future and the end after the start.', 'simple-booking-system'),
             'action_failed' => __('The requested change could not be completed.', 'simple-booking-system'),
             'email_needs_invite' => __('The subject and message are required, and the message must include [invite-link].', 'simple-booking-system'),
+            'templates_saved' => __('Email templates saved.', 'simple-booking-system'),
+            'templates_need_invite' => __('Email templates saved, but the invitation can only be sent when its message includes [invite-link].', 'simple-booking-system'),
             'season_saved' => __('Season saved.', 'simple-booking-system'),
             'season_removed' => __('Season removed.', 'simple-booking-system'),
             'season_activated' => __('Season set as active.', 'simple-booking-system'),
@@ -1993,38 +2088,40 @@ final class Simple_Booking_System
 
     private function send_booking_cancellation_email(object $booking): bool
     {
-        $date = $this->format_slot_interval($booking->starts_at, $booking->ends_at);
-        $subject = sprintf(__('Booking cancelled: %s', 'simple-booking-system'), $date);
-        $message = sprintf(
-            __("Hello %1\$s,\n\nYour booking for %2\$s (place %3\$d of %4\$d) has been cancelled by the organizer.\n\nPlease contact us if you have any questions.", 'simple-booking-system'),
-            $booking->first_name,
-            $date,
-            (int) $booking->seat_number,
-            (int) $booking->people_needed
-        );
+        return $this->send_booking_email('cancellation', $booking, $booking, (int) $booking->seat_number);
+    }
 
-        return wp_mail($booking->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8']);
+    private function send_booking_email(string $type, object $member, object $slot, int $seat_number, array $attachments = []): bool
+    {
+        $last_name = $member->last_name ?? '';
+        $values = [
+            '[first-name]' => $member->first_name,
+            '[last-name]' => $last_name,
+            '[full-name]' => trim($member->first_name . ' ' . $last_name),
+            '[date]' => $this->format_slot_interval($slot->starts_at, $slot->ends_at),
+            '[place]' => (string) $seat_number,
+            '[capacity]' => (string) (int) $slot->people_needed,
+        ];
+        $template = $this->get_email_template($type);
+
+        return wp_mail(
+            $member->email,
+            strtr($template['subject'], $values),
+            strtr($template['body'], $values),
+            ['Content-Type: text/plain; charset=UTF-8'],
+            $attachments
+        );
     }
 
     private function send_booking_confirmation_email(object $member, object $slot, int $seat_number): bool
     {
-        $date = $this->format_slot_interval($slot->starts_at, $slot->ends_at);
-        $subject = sprintf(__('Booking confirmed: %s', 'simple-booking-system'), $date);
-        $message = sprintf(
-            __("Hello %1\$s,\n\nYour booking for %2\$s (place %3\$d of %4\$d) is confirmed.\n\nYou can add this booking to your calendar by opening the attached calendar file.\n\nThank you.", 'simple-booking-system'),
-            $member->first_name,
-            $date,
-            $seat_number,
-            (int) $slot->people_needed
-        );
-
         $calendar_file = $this->create_booking_calendar_attachment($member, $slot, $seat_number);
         if ($calendar_file === null) {
             return false;
         }
 
         try {
-            return wp_mail($member->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8'], [$calendar_file]);
+            return $this->send_booking_email('confirmation', $member, $slot, $seat_number, [$calendar_file]);
         } finally {
             if (is_file($calendar_file) && !unlink($calendar_file)) {
                 error_log('Simple Booking System could not remove temporary calendar file: ' . $calendar_file);
@@ -2093,17 +2190,7 @@ final class Simple_Booking_System
 
     private function send_booking_reminder_email(object $booking): bool
     {
-        $date = $this->format_slot_interval($booking->starts_at, $booking->ends_at);
-        $subject = sprintf(__('Booking reminder: %s', 'simple-booking-system'), $date);
-        $message = sprintf(
-            __("Hello %1\$s,\n\nThis is a reminder of your booking for %2\$s (place %3\$d of %4\$d).\n\nThank you.", 'simple-booking-system'),
-            $booking->first_name,
-            $date,
-            (int) $booking->seat_number,
-            (int) $booking->people_needed
-        );
-
-        return wp_mail($booking->email, $subject, $message, ['Content-Type: text/plain; charset=UTF-8']);
+        return $this->send_booking_email('reminder', $booking, $booking, (int) $booking->seat_number);
     }
 
     private function redirect_admin(string $page, string $notice, array $extra = []): void
