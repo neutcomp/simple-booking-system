@@ -14,7 +14,7 @@ A WordPress plugin for managing members, sending individual booking invitations,
 
 The plugin interface and default email text are translated into Dutch for WordPress sites using the `nl_NL` locale.
 
-Booking confirmations send the calendar `.ics` file through WordPress mail. MailPoet's sending method omits attachments from transactional emails, including when a third-party sending method is configured in MailPoet. To include the calendar file, configure MailPoet to use the default WordPress sending method or use another mail transport that supports `wp_mail()` attachments. See [MailPoet's attachment guidance](https://kb.mailpoet.com/article/292-choose-how-to-send-your-wordpress-websites-emails#attachments).
+Booking confirmations contain a private link that downloads the booking's calendar `.ics` file, so no attachment support is needed (MailPoet's sending method [omits attachments](https://kb.mailpoet.com/article/292-choose-how-to-send-your-wordpress-websites-emails#attachments)). Place the link with `[calendar-link]` in the confirmation template; otherwise it is added at the end. The link stops working when the booking is cancelled or the WordPress authentication salts change.
 
 Each member receives a stable, individual invitation link. The token is stored as a hash for validation and encrypted for re-sending; changing the WordPress authentication salts will prevent the plugin from decrypting existing tokens for future mail-outs. Previously issued links continue to validate unless the member record is removed. Serve the site over HTTPS because an invitation URL is a private bearer link.
 
@@ -31,7 +31,7 @@ Open **Bookings → Dashboard** to view the sections below. The season selector 
 - `[sbs_booking_calendar]` — invitation-only calendar. The activation-created page uses this shortcode; booking requires a valid `?invite=` link.
 - `[sbs_booked_dates]` — lists booked date/times from today onwards with each member’s first name, adding the last-name initial when multiple members share that first name.
 
-Bookings are exclusive: each time slot can be booked once. Members can use their personal link to book multiple slots. The plugin sends a confirmation email after each successful booking, with an `.ics` calendar file that members can open to add the date and time to their own calendar.
+Bookings are exclusive: each time slot can be booked once. Members can use their personal link to book multiple slots. The plugin sends a confirmation email after each successful booking, with a link to an `.ics` calendar file that members can open to add the date and time to their own calendar.
 
 ## Booking reminders
 

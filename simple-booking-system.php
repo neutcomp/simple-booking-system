@@ -69,6 +69,8 @@ final class Simple_Booking_System
         add_action('admin_post_sbs_save_email_templates', [$this, 'save_email_templates']);
         add_action('admin_post_sbs_book', [$this, 'book_slot']);
         add_action('admin_post_nopriv_sbs_book', [$this, 'book_slot']);
+        add_action('admin_post_sbs_calendar', [$this, 'download_calendar']);
+        add_action('admin_post_nopriv_sbs_calendar', [$this, 'download_calendar']);
     }
 
     public function load_textdomain(): void
@@ -1080,7 +1082,7 @@ final class Simple_Booking_System
         $booking_placeholders = '[first-name], [last-name], [full-name], [date], [place], [capacity]';
         $templates = [
             'invitation' => [__('Invitation', 'simple-booking-system'), __('Sent from the Email members page.', 'simple-booking-system'), '[invite-link], [first-name], [last-name], [full-name]'],
-            'confirmation' => [__('Booking confirmation', 'simple-booking-system'), __('Sent after a booking is made. The calendar file is attached automatically.', 'simple-booking-system'), $booking_placeholders],
+            'confirmation' => [__('Booking confirmation', 'simple-booking-system'), __('Sent after a booking is made. A calendar download link is added at the end if the message does not include [calendar-link].', 'simple-booking-system'), $booking_placeholders . ', [calendar-link]'],
             'cancellation' => [__('Booking cancellation', 'simple-booking-system'), __('Sent when an admin cancels a booking or removes a booked time slot.', 'simple-booking-system'), $booking_placeholders],
             'reminder' => [__('Booking reminder', 'simple-booking-system'), __('Sent automatically starting two days before a booking.', 'simple-booking-system'), $booking_placeholders],
         ];
@@ -1132,7 +1134,7 @@ final class Simple_Booking_System
     private function get_default_email_templates(): array
     {
         // Reuses the translated format strings, with their arguments shown as editable placeholders.
-        $tokens = ['%1$s' => '[first-name]', '%2$s' => '[date]', '%3$d' => '[place]', '%4$d' => '[capacity]'];
+        $tokens = ['%1$s' => '[first-name]', '%2$s' => '[date]', '%3$d' => '[place]', '%4$d' => '[capacity]', '%5$s' => '[calendar-link]'];
 
         return [
             'invitation' => [
@@ -1141,7 +1143,7 @@ final class Simple_Booking_System
             ],
             'confirmation' => [
                 'subject' => strtr(__('Booking confirmed: %s', 'simple-booking-system'), ['%s' => '[date]']),
-                'body' => strtr(__("Hello %1\$s,\n\nYour booking for %2\$s (place %3\$d of %4\$d) is confirmed.\n\nYou can add this booking to your calendar by opening the attached calendar file.\n\nThank you.", 'simple-booking-system'), $tokens),
+                'body' => strtr(__("Hello %1\$s,\n\nYour booking for %2\$s (place %3\$d of %4\$d) is confirmed.\n\nAdd this booking to your calendar:\n%5\$s\n\nThank you.", 'simple-booking-system'), $tokens),
             ],
             'cancellation' => [
                 'subject' => strtr(__('Booking cancelled: %s', 'simple-booking-system'), ['%s' => '[date]']),
@@ -1550,7 +1552,7 @@ final class Simple_Booking_System
 
         $this->redirect_admin(
             'sbs-schedule',
-            $this->send_booking_confirmation_email($member, $slot, $seat_number)
+            $this->send_booking_confirmation_email($member, $slot, $seat_number, (int) $wpdb->insert_id)
                 ? 'admin_booking_confirmed'
                 : 'admin_booking_email_failed'
         );
@@ -1702,7 +1704,7 @@ final class Simple_Booking_System
             $this->redirect_invite($token, $already_booked ? 'slot_unavailable' : 'booking_failed');
         }
 
-        $mail_sent = $this->send_booking_confirmation_email($member, $slot, $seat_number);
+        $mail_sent = $this->send_booking_confirmation_email($member, $slot, $seat_number, (int) $wpdb->insert_id);
         $this->redirect_invite($token, $mail_sent ? 'booking_confirmed' : 'booking_email_failed');
     }
 
@@ -2091,7 +2093,7 @@ final class Simple_Booking_System
         return $this->send_booking_email('cancellation', $booking, $booking, (int) $booking->seat_number);
     }
 
-    private function send_booking_email(string $type, object $member, object $slot, int $seat_number, array $attachments = []): bool
+    private function send_booking_email(string $type, object $member, object $slot, int $seat_number, string $calendar_url = ''): bool
     {
         $last_name = $member->last_name ?? '';
         $values = [
@@ -2103,43 +2105,76 @@ final class Simple_Booking_System
             '[capacity]' => (string) (int) $slot->people_needed,
         ];
         $template = $this->get_email_template($type);
+        if ($calendar_url !== '') {
+            $values['[calendar-link]'] = $calendar_url;
+            // Customized messages must not silently lose the calendar.
+            if (strpos($template['body'], '[calendar-link]') === false) {
+                $template['body'] .= "\n\n[calendar-link]";
+            }
+        }
 
         return wp_mail(
             $member->email,
             strtr($template['subject'], $values),
             strtr($template['body'], $values),
-            ['Content-Type: text/plain; charset=UTF-8'],
-            $attachments
+            ['Content-Type: text/plain; charset=UTF-8']
         );
     }
 
-    private function send_booking_confirmation_email(object $member, object $slot, int $seat_number): bool
+    private function send_booking_confirmation_email(object $member, object $slot, int $seat_number, int $booking_id): bool
     {
-        $calendar_file = $this->create_booking_calendar_attachment($member, $slot, $seat_number);
-        if ($calendar_file === null) {
-            return false;
-        }
+        $calendar_url = add_query_arg([
+            'action' => 'sbs_calendar',
+            'booking' => $booking_id,
+            'key' => $this->calendar_key($booking_id, (int) $member->id, (int) $slot->id),
+        ], admin_url('admin-post.php'));
 
-        try {
-            return $this->send_booking_email('confirmation', $member, $slot, $seat_number, [$calendar_file]);
-        } finally {
-            if (is_file($calendar_file) && !unlink($calendar_file)) {
-                error_log('Simple Booking System could not remove temporary calendar file: ' . $calendar_file);
-            }
-        }
+        return $this->send_booking_email('confirmation', $member, $slot, $seat_number, $calendar_url);
     }
 
-    private function create_booking_calendar_attachment(object $member, object $slot, int $seat_number): ?string
+    private function calendar_key(int $booking_id, int $member_id, int $slot_id): string
     {
-        $start = strtotime($slot->starts_at . ' UTC');
-        $end = strtotime($slot->ends_at . ' UTC');
+        return wp_hash('sbs_calendar|' . $booking_id . '|' . $member_id . '|' . $slot_id);
+    }
+
+    public function download_calendar(): void
+    {
+        global $wpdb;
+        $booking_id = absint($_GET['booking'] ?? 0);
+        $key = sanitize_text_field(wp_unslash($_GET['key'] ?? ''));
+        $booking = $wpdb->get_row($wpdb->prepare(
+            "SELECT b.member_id, b.slot_id, b.seat_number, s.starts_at, s.ends_at, s.people_needed
+            FROM {$this->bookings_table} b
+            INNER JOIN {$this->slots_table} s ON s.id = b.slot_id
+            WHERE b.id = %d",
+            $booking_id
+        ));
+        $calendar = null;
+        if ($booking && hash_equals($this->calendar_key($booking_id, (int) $booking->member_id, (int) $booking->slot_id), $key)) {
+            $calendar = $this->create_booking_calendar($booking);
+        }
+        if ($calendar === null) {
+            wp_die(esc_html__('This calendar link is no longer valid.', 'simple-booking-system'), '', ['response' => 404]);
+        }
+
+        nocache_headers();
+        header('Content-Type: text/calendar; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="booking.ics"');
+        echo $calendar;
+        exit;
+    }
+
+    private function create_booking_calendar(object $booking): ?string
+    {
+        $start = strtotime($booking->starts_at . ' UTC');
+        $end = strtotime($booking->ends_at . ' UTC');
         if ($start === false || $end === false || $end <= $start) {
             error_log('Simple Booking System could not create a calendar file for an invalid booking time.');
             return null;
         }
 
-        $uid = hash('sha256', $member->id . ':' . $slot->id . ':' . $seat_number) . '@simple-booking-system';
-        $calendar = implode("\r\n", [
+        $uid = hash('sha256', $booking->member_id . ':' . $booking->slot_id . ':' . $booking->seat_number) . '@simple-booking-system';
+        return implode("\r\n", [
             'BEGIN:VCALENDAR',
             'VERSION:2.0',
             'PRODID:-//Simple Booking System//Booking//EN',
@@ -2153,30 +2188,13 @@ final class Simple_Booking_System
             'SUMMARY:Booking',
             'DESCRIPTION:' . $this->escape_icalendar_text(sprintf(
                 __('Place %1$d of %2$d', 'simple-booking-system'),
-                $seat_number,
-                (int) $slot->people_needed
+                (int) $booking->seat_number,
+                (int) $booking->people_needed
             )),
             'END:VEVENT',
             'END:VCALENDAR',
             '',
         ]);
-        $temporary_path = tempnam(sys_get_temp_dir(), 'sbs-calendar-');
-        if ($temporary_path === false) {
-            error_log('Simple Booking System could not create a temporary calendar file.');
-            return null;
-        }
-        $path = $temporary_path . '.ics';
-        if (!rename($temporary_path, $path)) {
-            unlink($temporary_path);
-            error_log('Simple Booking System could not prepare a temporary calendar file.');
-            return null;
-        }
-        if (file_put_contents($path, $calendar, LOCK_EX) !== strlen($calendar)) {
-            unlink($path);
-            error_log('Simple Booking System could not write a temporary calendar file.');
-            return null;
-        }
-        return $path;
     }
 
     private function escape_icalendar_text(string $text): string
