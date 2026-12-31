@@ -25,6 +25,12 @@ msgstr "Boekingsoverzicht"
 msgid "The dashboard could not be loaded. Please try again."
 msgstr "Het dashboard kon niet worden geladen. Probeer het opnieuw."
 
+msgid "The booking calendar could not be loaded. Please try again."
+msgstr "De boekingskalender kon niet worden geladen. Probeer het opnieuw."
+
+msgid "The booked dates could not be loaded. Please try again."
+msgstr "De geboekte datums konden niet worden geladen. Probeer het opnieuw."
+
 msgid "Manage schedule"
 msgstr "Planning beheren"
 

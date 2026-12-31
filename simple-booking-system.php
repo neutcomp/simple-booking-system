@@ -1739,13 +1739,19 @@ final class Simple_Booking_System
             $season_filter = $wpdb->prepare('AND s.starts_at >= %s AND s.starts_at < %s', $from, $until);
         }
         $rows = $wpdb->get_results(
-            "SELECT s.id AS slot_id, s.starts_at, s.ends_at, s.people_needed, b.seat_number, b.member_id
+            "SELECT s.id AS slot_id, s.starts_at, s.ends_at, s.people_needed, b.seat_number, m.first_name, m.last_name
             FROM {$this->slots_table} s
             LEFT JOIN {$this->bookings_table} b ON b.slot_id = s.id
+            LEFT JOIN {$this->members_table} m ON m.id = b.member_id
             WHERE s.starts_at >= UTC_TIMESTAMP() {$season_filter}
             ORDER BY s.starts_at ASC"
         );
+        if ($rows === null || $wpdb->last_error !== '') {
+            error_log('Simple Booking System could not load the booking calendar: ' . $wpdb->last_error);
+            return '<div class="sbs-message sbs-error">' . esc_html__('The booking calendar could not be loaded. Please try again.', 'simple-booking-system') . '</div>';
+        }
         $months = [];
+        $has_bookings = false;
         foreach ($rows as $row) {
             $timestamp = strtotime($row->starts_at . ' UTC');
             $month_key = wp_date('Y-m', $timestamp);
@@ -1757,8 +1763,18 @@ final class Simple_Booking_System
                 ];
             }
             if ($row->seat_number) {
-                $months[$month_key]['slots'][$row->slot_id]['booked_seats'][(int) $row->seat_number] = true;
+                $months[$month_key]['slots'][$row->slot_id]['booked_seats'][(int) $row->seat_number] = $row;
+                $has_bookings = true;
             }
+        }
+        $first_names = [];
+        if ($has_bookings) {
+            $members = $wpdb->get_results("SELECT first_name FROM {$this->members_table}");
+            if ($members === null || $wpdb->last_error !== '') {
+                error_log('Simple Booking System could not load member names for the booking calendar: ' . $wpdb->last_error);
+                return '<div class="sbs-message sbs-error">' . esc_html__('The booking calendar could not be loaded. Please try again.', 'simple-booking-system') . '</div>';
+            }
+            $first_names = $this->count_member_first_names($members);
         }
 
         ob_start();
@@ -1792,7 +1808,13 @@ final class Simple_Booking_System
                                     <span><?php echo esc_html($this->format_time_interval($row->starts_at, $row->ends_at)); ?></span>
                                     <span><?php echo esc_html(sprintf(__('Place %1$d of %2$d', 'simple-booking-system'), $seat_number, $row->people_needed)); ?></span>
                                     <?php if ($is_booked) : ?>
-                                        <span class="sbs-status sbs-booked"><?php esc_html_e('Booked', 'simple-booking-system'); ?></span>
+                                        <span class="sbs-status sbs-booked"><?php
+                                            esc_html_e('Booked', 'simple-booking-system');
+                                            $booked_member = $slot_data['booked_seats'][$seat_number];
+                                            if ($booked_member->first_name !== null && $booked_member->first_name !== '') {
+                                                echo ': ' . esc_html($this->format_member_booking_name($booked_member, $first_names));
+                                            }
+                                        ?></span>
                                     <?php else : ?>
                                         <span class="sbs-status sbs-available"><?php esc_html_e('Available', 'simple-booking-system'); ?></span>
                                         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
@@ -1829,13 +1851,16 @@ final class Simple_Booking_System
             ORDER BY s.starts_at ASC",
             $today->format('Y-m-d H:i:s')
         ));
-
-        $first_names = [];
-        $members = $wpdb->get_results("SELECT first_name FROM {$this->members_table}");
-        foreach ($members as $member) {
-            $key = function_exists('mb_strtolower') ? mb_strtolower($member->first_name) : strtolower($member->first_name);
-            $first_names[$key] = ($first_names[$key] ?? 0) + 1;
+        if ($rows === null || $wpdb->last_error !== '') {
+            error_log('Simple Booking System could not load booked dates: ' . $wpdb->last_error);
+            return '<p class="sbs-message sbs-error">' . esc_html__('The booked dates could not be loaded. Please try again.', 'simple-booking-system') . '</p>';
         }
+        $members = $wpdb->get_results("SELECT first_name FROM {$this->members_table}");
+        if ($members === null || $wpdb->last_error !== '') {
+            error_log('Simple Booking System could not load member names for booked dates: ' . $wpdb->last_error);
+            return '<p class="sbs-message sbs-error">' . esc_html__('The booked dates could not be loaded. Please try again.', 'simple-booking-system') . '</p>';
+        }
+        $first_names = $this->count_member_first_names($members);
 
         ob_start();
         if (!$rows) {
@@ -1843,12 +1868,7 @@ final class Simple_Booking_System
         } else {
             echo '<ul class="sbs-booked-dates">';
             foreach ($rows as $row) {
-                $key = function_exists('mb_strtolower') ? mb_strtolower($row->first_name) : strtolower($row->first_name);
-                $name = $row->first_name;
-                if ($first_names[$key] > 1 && $row->last_name !== '') {
-                    $initial = function_exists('mb_substr') ? mb_substr($row->last_name, 0, 1) : substr($row->last_name, 0, 1);
-                    $name .= ' ' . (function_exists('mb_strtoupper') ? mb_strtoupper($initial) : strtoupper($initial));
-                }
+                $name = $this->format_member_booking_name($row, $first_names);
                 $date = wp_date('l j F Y', strtotime($row->starts_at . ' UTC'));
                 $time = $this->format_time_interval($row->starts_at, $row->ends_at);
                 echo '<li><time>' . esc_html($date . ', ' . $time) . '</time> — ' . esc_html($name) . '</li>';
@@ -1856,6 +1876,27 @@ final class Simple_Booking_System
             echo '</ul>';
         }
         return (string) ob_get_clean();
+    }
+
+    private function count_member_first_names(array $members): array
+    {
+        $first_names = [];
+        foreach ($members as $member) {
+            $key = function_exists('mb_strtolower') ? mb_strtolower($member->first_name) : strtolower($member->first_name);
+            $first_names[$key] = ($first_names[$key] ?? 0) + 1;
+        }
+        return $first_names;
+    }
+
+    private function format_member_booking_name(object $member, array $first_names): string
+    {
+        $key = function_exists('mb_strtolower') ? mb_strtolower($member->first_name) : strtolower($member->first_name);
+        $name = $member->first_name;
+        if (($first_names[$key] ?? 0) > 1 && $member->last_name !== '') {
+            $initial = function_exists('mb_substr') ? mb_substr($member->last_name, 0, 1) : substr($member->last_name, 0, 1);
+            $name .= ' ' . (function_exists('mb_strtoupper') ? mb_strtoupper($initial) : strtoupper($initial));
+        }
+        return $name;
     }
 
     private function find_member_by_token(string $token)

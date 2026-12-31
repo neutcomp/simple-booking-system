@@ -32,6 +32,7 @@ function add_query_arg($key, $value, $url) { return $url . '&' . rawurlencode($k
 function wp_unslash($value) { return $value; }
 function sanitize_key($key) { return preg_replace('/[^a-z0-9_\-]/', '', strtolower($key)); }
 function wp_timezone() { return $GLOBALS['now']->getTimezone(); }
+function current_datetime() { return $GLOBALS['now']; }
 function wp_nonce_field($action) { echo '<input type="hidden" name="_wpnonce" value="test">'; }
 function wp_json_encode($value) { return json_encode($value); }
 function submit_button($label, $type = 'primary', $name = 'submit', $wrap = true) { echo '<button type="submit">' . esc_html($label) . '</button>'; }
@@ -287,7 +288,7 @@ try {
     check(column($page, 3, 1) === ['All members have bookings.'], 'Empty no-bookings list needs an explicit empty state.');
 
     $token = str_repeat('a', 64);
-    $wpdb->db->exec("INSERT INTO wp_sbs_members (id, invite_disabled, invite_token_hash) VALUES (1, 1, '" . hash('sha256', $token) . "')");
+    $wpdb->db->exec("INSERT INTO wp_sbs_members (id, first_name, last_name, invite_disabled, invite_token_hash) VALUES (1, 'Alice', 'Adams', 1, '" . hash('sha256', $token) . "')");
     $find_member = new ReflectionMethod($plugin, 'find_member_by_token');
     $find_member->setAccessible(true);
     check($find_member->invoke($plugin, $token) === null, 'A booking link must not work while invitations are disabled.');
@@ -315,6 +316,28 @@ try {
 
     $wpdb->db->exec('INSERT INTO wp_sbs_bookings VALUES (20, 1, 1, 1), (21, 2, 1, 1), (22, 2, 1, 2)');
     $wpdb->db->exec('UPDATE wp_sbs_slots SET people_needed = 3');
+    $wpdb->db->exec("INSERT INTO wp_sbs_members (id, first_name, last_name, invite_disabled) VALUES
+        (2, 'alice', 'Brown', 1), (3, 'Eve <script>', 'Example', 0)");
+    $wpdb->db->exec('UPDATE wp_sbs_bookings SET member_id = 3 WHERE id = 22');
+    $html = $member_page();
+    preg_match_all('/<article\b.*?<\/article>/s', $html, $cards);
+    check(strpos($cards[0][0], 'Place 1 of 3') !== false && strpos($cards[0][0], 'Booked: Alice A') !== false, 'The first place must show the correct name and disambiguate against disabled members.');
+    check(strpos($cards[0][1], 'Place 2 of 3') !== false && strpos($cards[0][1], 'Booked: Eve &lt;script&gt;') !== false && strpos($html, 'Eve <script>') === false, 'The second place must show the correct escaped name.');
+    check(substr_count($html, 'sbs-book-button') === 1, 'Available places must remain bookable.');
+    $booked_html = $plugin->booked_dates_shortcode();
+    check(strpos($booked_html, 'Alice A') !== false && strpos($booked_html, 'Eve &lt;script&gt;') !== false, 'The booked-dates list must retain its name formatting and escaping.');
+    $wpdb->db->exec('DELETE FROM wp_sbs_bookings WHERE id = 22');
+    $html = $member_page();
+    check(strpos($html, 'Eve &lt;script&gt;') === false && substr_count($html, 'sbs-book-button') === 2, 'Cancelling a booking must remove its name and free its place.');
+    $wpdb->db->exec('INSERT INTO wp_sbs_bookings VALUES (22, 2, 1, 2)');
+    foreach ([2, 3] as $failed_query) {
+        $wpdb->queries = [];
+        $wpdb->fail_at = $failed_query;
+        $html = $member_page();
+        check(strpos($html, 'The booking calendar could not be loaded.') !== false && strpos($html, '<article') === false, 'Calendar query failures must show an error instead of partial data.');
+    }
+    $wpdb->fail_at = 0;
+    $wpdb->queries = [];
     $page = dashboard();
     check(column($page, 1, 2) === ['1 of 3'] && column($page, 2, 2) === ['2,00'], 'The dashboard must default to the active season.');
     $page = dashboard(['sbs_season' => '0']);
