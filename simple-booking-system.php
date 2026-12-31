@@ -1072,20 +1072,42 @@ final class Simple_Booking_System
     public function render_email_page(): void
     {
         $this->require_capability();
+        global $wpdb;
+        $members = $wpdb->get_results("SELECT id, first_name, last_name, email FROM {$this->members_table} WHERE invite_disabled = 0 ORDER BY first_name, last_name, id");
+        if ($members === null || $wpdb->last_error !== '') {
+            error_log('Simple Booking System could not load email recipients: ' . $wpdb->last_error);
+            echo '<div class="wrap"><div class="notice notice-error"><p>' . esc_html__('The email recipients could not be loaded. Please try again.', 'simple-booking-system') . '</p></div></div>';
+            return;
+        }
+        $selected_recipient = isset($_GET['sbs_notice'], $_GET['recipient']) && $_GET['sbs_notice'] === 'email_needs_invite' && is_string($_GET['recipient'])
+            ? wp_unslash($_GET['recipient'])
+            : 'all';
+        $member_ids = array_map(static function ($member) { return (string) $member->id; }, $members);
         ['subject' => $subject, 'body' => $body] = $this->get_email_template('invitation');
         ?>
         <div class="wrap sbs-admin">
             <h1><?php esc_html_e('Email members', 'simple-booking-system'); ?></h1>
             <?php $this->render_notice(); ?>
-            <p><?php esc_html_e('The message is sent to every member whose invitations are enabled. The invite link is unique to each member and can be reused to book more than one slot.', 'simple-booking-system'); ?></p>
+            <p><?php esc_html_e('Send to all members whose invitations are enabled or select one active member. The invite link is unique to each member and can be reused to book more than one slot.', 'simple-booking-system'); ?></p>
             <section class="sbs-panel sbs-mail-panel">
                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                     <input type="hidden" name="action" value="sbs_send_mail">
                     <?php wp_nonce_field('sbs_send_mail'); ?>
+                    <p><label for="sbs-recipient"><strong><?php esc_html_e('Recipient', 'simple-booking-system'); ?></strong></label><br>
+                        <select id="sbs-recipient" name="recipient" required>
+                            <option value="all"><?php esc_html_e('All active members', 'simple-booking-system'); ?></option>
+                            <?php if ($selected_recipient !== 'all' && !in_array($selected_recipient, $member_ids, true)) : ?>
+                                <option value="" selected disabled><?php esc_html_e('Select an active member or all active members.', 'simple-booking-system'); ?></option>
+                            <?php endif; ?>
+                            <?php foreach ($members as $member) : ?>
+                                <option value="<?php echo esc_attr($member->id); ?>" <?php selected($selected_recipient, (string) $member->id); ?>><?php echo esc_html(trim($member->first_name . ' ' . $member->last_name) . ' (' . $member->email . ')'); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </p>
                     <p><label for="sbs-subject"><strong><?php esc_html_e('Subject', 'simple-booking-system'); ?></strong></label><br><input id="sbs-subject" class="large-text" required maxlength="200" name="subject" value="<?php echo esc_attr($subject); ?>"></p>
                     <p><label for="sbs-body"><strong><?php esc_html_e('Message', 'simple-booking-system'); ?></strong></label><br><textarea id="sbs-body" class="large-text" rows="12" required name="body"><?php echo esc_textarea($body); ?></textarea></p>
                     <p><?php esc_html_e('Available placeholders: [invite-link], [first-name], [last-name], [full-name].', 'simple-booking-system'); ?></p>
-                    <?php submit_button(__('Save message and send to active members', 'simple-booking-system')); ?>
+                    <?php submit_button(__('Save message and send', 'simple-booking-system')); ?>
                 </form>
             </section>
         </div>
@@ -1648,17 +1670,36 @@ final class Simple_Booking_System
         $this->verify_admin_action('sbs_send_mail');
         global $wpdb;
 
+        $recipient = wp_unslash($_POST['recipient'] ?? '');
+        $member_id = is_string($recipient) && ctype_digit($recipient)
+            ? filter_var($recipient, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+            : false;
+        if ($recipient !== 'all' && $member_id === false) {
+            $this->redirect_admin('sbs-email', 'invalid_recipient');
+        }
+
         $subject = sanitize_text_field(wp_unslash($_POST['subject'] ?? ''));
         $body = sanitize_textarea_field(wp_unslash($_POST['body'] ?? ''));
         if ($subject === '' || $body === '' || strpos($body, '[invite-link]') === false) {
             update_option('sbs_email_subject', $subject);
             update_option('sbs_email_body', $body);
-            $this->redirect_admin('sbs-email', 'email_needs_invite');
+            $this->redirect_admin('sbs-email', 'email_needs_invite', ['recipient' => $recipient]);
         }
         update_option('sbs_email_subject', $subject);
         update_option('sbs_email_body', $body);
 
-        $members = $wpdb->get_results("SELECT * FROM {$this->members_table} WHERE invite_disabled = 0 ORDER BY id");
+        $query = "SELECT * FROM {$this->members_table} WHERE invite_disabled = 0";
+        if ($recipient !== 'all') {
+            $query = $wpdb->prepare($query . ' AND id = %d', $member_id);
+        }
+        $members = $wpdb->get_results($query . ' ORDER BY id');
+        if ($members === null || $wpdb->last_error !== '') {
+            error_log('Simple Booking System could not load email recipients: ' . $wpdb->last_error);
+            $this->redirect_admin('sbs-email', 'action_failed');
+        }
+        if ($recipient !== 'all' && !$members) {
+            $this->redirect_admin('sbs-email', 'invalid_recipient');
+        }
         $sent = 0;
         $failed = 0;
         foreach ($members as $member) {
@@ -2066,6 +2107,7 @@ final class Simple_Booking_System
             'invalid_datetime' => __('Enter a valid start and end time, and choose between 1 and 100 people. The start must be in the future and the end after the start.', 'simple-booking-system'),
             'action_failed' => __('The requested change could not be completed.', 'simple-booking-system'),
             'email_needs_invite' => __('The subject and message are required, and the message must include [invite-link].', 'simple-booking-system'),
+            'invalid_recipient' => __('Select an active member or all active members.', 'simple-booking-system'),
             'templates_saved' => __('Email templates saved.', 'simple-booking-system'),
             'templates_need_invite' => __('Email templates saved, but the invitation can only be sent when its message includes [invite-link].', 'simple-booking-system'),
             'season_saved' => __('Season saved.', 'simple-booking-system'),

@@ -399,6 +399,24 @@ msgstr ""
 msgid "The message is sent to every member whose invitations are enabled. The invite link is unique to each member and can be reused to book more than one slot."
 msgstr "Het bericht wordt verzonden naar alle leden voor wie uitnodigingen zijn ingeschakeld. De uitnodigingslink is uniek per lid en kan worden hergebruikt om meerdere tijdsloten te boeken."
 
+msgid "Send to all members whose invitations are enabled or select one active member. The invite link is unique to each member and can be reused to book more than one slot."
+msgstr "Verzend naar alle leden voor wie uitnodigingen zijn ingeschakeld of selecteer één actief lid. De uitnodigingslink is uniek per lid en kan worden hergebruikt om meerdere tijdsloten te boeken."
+
+msgid "The email recipients could not be loaded. Please try again."
+msgstr "De e-mailontvangers konden niet worden geladen. Probeer het opnieuw."
+
+msgid "Recipient"
+msgstr "Ontvanger"
+
+msgid "All active members"
+msgstr "Alle actieve leden"
+
+msgid "Save message and send"
+msgstr "Bericht opslaan en verzenden"
+
+msgid "Select an active member or all active members."
+msgstr "Selecteer een actief lid of alle actieve leden."
+
 msgid "Subject"
 msgstr "Onderwerp"
 
