@@ -548,19 +548,29 @@ final class Simple_Booking_System
         $this->require_capability();
         global $wpdb;
         $search = sanitize_text_field(wp_unslash($_GET['sbs_member_search'] ?? ''));
+        $status = isset($_GET['sbs_member_status']) && is_string($_GET['sbs_member_status'])
+            ? sanitize_key(wp_unslash($_GET['sbs_member_status']))
+            : 'all';
+        if (!in_array($status, ['all', 'active', 'inactive'], true)) {
+            $status = 'all';
+        }
+        $conditions = [];
+        $parameters = [];
         if ($search !== '') {
             $like = '%' . $wpdb->esc_like($search) . '%';
-            $members = $wpdb->get_results($wpdb->prepare(
-                "SELECT * FROM {$this->members_table}
-                WHERE first_name LIKE %s OR last_name LIKE %s OR CONCAT(first_name, ' ', last_name) LIKE %s
-                ORDER BY first_name, last_name",
-                $like,
-                $like,
-                $like
-            ));
-        } else {
-            $members = $wpdb->get_results("SELECT * FROM {$this->members_table} ORDER BY first_name, last_name");
+            $conditions[] = "(first_name LIKE %s OR last_name LIKE %s OR CONCAT(first_name, ' ', last_name) LIKE %s)";
+            array_push($parameters, $like, $like, $like);
         }
+        if ($status !== 'all') {
+            $conditions[] = 'invite_disabled = %d';
+            $parameters[] = $status === 'active' ? 0 : 1;
+        }
+        $query = "SELECT * FROM {$this->members_table}";
+        if ($conditions) {
+            $query .= ' WHERE ' . implode(' AND ', $conditions);
+            $query = $wpdb->prepare($query, ...$parameters);
+        }
+        $members = $wpdb->get_results($query . ' ORDER BY first_name, last_name');
         ?>
         <div class="wrap sbs-admin">
             <h1><?php esc_html_e('Members', 'simple-booking-system'); ?></h1>
@@ -609,16 +619,22 @@ final class Simple_Booking_System
                 <input type="hidden" name="page" value="simple-booking-system">
                 <label class="screen-reader-text" for="sbs-member-search"><?php esc_html_e('Search members by name', 'simple-booking-system'); ?></label>
                 <input type="search" id="sbs-member-search" name="sbs_member_search" value="<?php echo esc_attr($search); ?>" placeholder="<?php esc_attr_e('Search by name', 'simple-booking-system'); ?>">
+                <label for="sbs-member-status"><?php esc_html_e('Invitation status', 'simple-booking-system'); ?></label>
+                <select id="sbs-member-status" name="sbs_member_status" onchange="this.form.submit()">
+                    <option value="all" <?php selected($status, 'all'); ?>><?php esc_html_e('All members', 'simple-booking-system'); ?></option>
+                    <option value="active" <?php selected($status, 'active'); ?>><?php esc_html_e('Active (invitations enabled)', 'simple-booking-system'); ?></option>
+                    <option value="inactive" <?php selected($status, 'inactive'); ?>><?php esc_html_e('Inactive (invitations disabled)', 'simple-booking-system'); ?></option>
+                </select>
                 <button type="submit" class="button"><?php esc_html_e('Search', 'simple-booking-system'); ?></button>
                 <?php if ($search !== '') : ?>
-                    <a class="button" href="<?php echo esc_url(admin_url('admin.php?page=simple-booking-system')); ?>"><?php esc_html_e('Clear search', 'simple-booking-system'); ?></a>
+                    <a class="button" href="<?php echo esc_url(add_query_arg('sbs_member_status', $status, admin_url('admin.php?page=simple-booking-system'))); ?>"><?php esc_html_e('Clear search', 'simple-booking-system'); ?></a>
                 <?php endif; ?>
             </form>
             <table class="widefat striped">
                 <thead><tr><th><?php esc_html_e('Name', 'simple-booking-system'); ?></th><th><?php esc_html_e('Email', 'simple-booking-system'); ?></th><th><?php esc_html_e('Invitations', 'simple-booking-system'); ?></th><th><?php esc_html_e('Actions', 'simple-booking-system'); ?></th></tr></thead>
                 <tbody>
                 <?php if (!$members) : ?>
-                    <tr><td colspan="4"><?php echo $search !== '' ? esc_html__('No members match that name.', 'simple-booking-system') : esc_html__('No members yet.', 'simple-booking-system'); ?></td></tr>
+                    <tr><td colspan="4"><?php echo $status !== 'all' ? esc_html__('No members match the selected filters.', 'simple-booking-system') : ($search !== '' ? esc_html__('No members match that name.', 'simple-booking-system') : esc_html__('No members yet.', 'simple-booking-system')); ?></td></tr>
                 <?php else : foreach ($members as $member) : ?>
                     <tr>
                         <td><?php echo esc_html($member->first_name . ' ' . $member->last_name); ?></td>

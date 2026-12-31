@@ -131,6 +131,21 @@ msgstr "Leden zoeken op naam"
 msgid "Search by name"
 msgstr "Zoeken op naam"
 
+msgid "Invitation status"
+msgstr "Status van uitnodigingen"
+
+msgid "All members"
+msgstr "Alle leden"
+
+msgid "Active (invitations enabled)"
+msgstr "Actief (uitnodigingen ingeschakeld)"
+
+msgid "Inactive (invitations disabled)"
+msgstr "Inactief (uitnodigingen uitgeschakeld)"
+
+msgid "No members match the selected filters."
+msgstr "Geen leden gevonden met de geselecteerde filters."
+
 msgid "Search"
 msgstr "Zoeken"
 

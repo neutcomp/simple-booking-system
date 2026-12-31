@@ -34,7 +34,7 @@ function sanitize_key($key) { return preg_replace('/[^a-z0-9_\-]/', '', strtolow
 function wp_timezone() { return $GLOBALS['now']->getTimezone(); }
 function wp_nonce_field($action) { echo '<input type="hidden" name="_wpnonce" value="test">'; }
 function wp_json_encode($value) { return json_encode($value); }
-function submit_button($label, $type, $name, $wrap) { echo '<button type="submit">' . esc_html($label) . '</button>'; }
+function submit_button($label, $type = 'primary', $name = 'submit', $wrap = true) { echo '<button type="submit">' . esc_html($label) . '</button>'; }
 function current_user_can($capability) { return $GLOBALS['allowed'] && $capability === 'manage_simple_bookings'; }
 function wp_die($message) { throw new RuntimeException($message); }
 $options = ['date_format' => 'Y-m-d', 'time_format' => 'H:i'];
@@ -46,6 +46,9 @@ function wp_date($format, $timestamp) {
     return (new DateTimeImmutable('@' . $timestamp))->setTimezone($GLOBALS['now']->getTimezone())->format($format);
 }
 function esc_attr_e($message, $domain) { echo esc_attr($message); }
+function esc_attr__($message, $domain) { return esc_attr($message); }
+function selected($value, $expected) { if ($value === $expected) { echo 'selected="selected"'; } }
+function plugins_url($path, $file) { return 'https://example.test/plugins/' . $path; }
 function absint($value) { return abs((int) $value); }
 function sanitize_text_field($value) { return trim(strip_tags((string) $value)); }
 function number_format_i18n($number, $decimals) { return number_format($number, $decimals, ',', '.'); }
@@ -67,7 +70,8 @@ $wpdb = new class {
         $this->db->sqliteCreateFunction('sbs_timestampdiff', function ($start, $end) {
             return strtotime($end . ' UTC') - strtotime($start . ' UTC');
         }, 2);
-        $this->db->exec('CREATE TABLE wp_sbs_members (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT, invite_disabled INTEGER, email TEXT)');
+        $this->db->sqliteCreateFunction('CONCAT', function (...$parts) { return implode('', $parts); }, -1);
+        $this->db->exec('CREATE TABLE wp_sbs_members (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT, invite_disabled INTEGER, email TEXT, invite_token_hash TEXT, invite_token_encrypted TEXT)');
         $this->db->exec('CREATE TABLE wp_sbs_slots (id INTEGER PRIMARY KEY, starts_at TEXT, ends_at TEXT, people_needed INTEGER)');
         $this->db->exec('CREATE TABLE wp_sbs_bookings (id INTEGER PRIMARY KEY, slot_id INTEGER, member_id INTEGER, seat_number INTEGER)');
         $this->db->exec('CREATE TABLE wp_sbs_seasons (id INTEGER PRIMARY KEY, title TEXT, start_date TEXT, end_date TEXT)');
@@ -75,9 +79,15 @@ $wpdb = new class {
 
     public function prepare($sql, ...$args): string {
         foreach ($args as $arg) {
-            $sql = preg_replace_callback('/%s/', function () use ($arg) { return $this->db->quote($arg); }, $sql, 1);
+            $sql = preg_replace_callback('/%[sd]/', function ($match) use ($arg) {
+                return $match[0] === '%d' ? (string) (int) $arg : $this->db->quote($arg);
+            }, $sql, 1);
         }
         return $sql;
+    }
+
+    public function esc_like($value): string {
+        return addcslashes($value, '_%\\');
     }
 
     public function get_row($sql) {
@@ -135,6 +145,22 @@ function schedule(array $parameters = []): DOMXPath {
     return new DOMXPath($document);
 }
 
+function members_page(array $parameters = []): DOMXPath {
+    global $plugin;
+    $_GET = $parameters;
+    ob_start();
+    try {
+        $plugin->render_members_page();
+        $html = ob_get_contents();
+    } finally {
+        ob_end_clean();
+    }
+    $document = new DOMDocument();
+    $html = str_replace(['<section ', '</section>'], ['<div ', '</div>'], $html);
+    $document->loadHTML('<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body>' . $html . '</body></html>');
+    return new DOMXPath($document);
+}
+
 function column(DOMXPath $page, int $table, int $column): array {
     $values = [];
     foreach ($page->query('(//table)[' . $table . ']/tbody/tr/td[' . $column . ']') as $cell) {
@@ -149,10 +175,30 @@ try {
     check($menus['sbs-dashboard'][3] === 'manage_simple_bookings', 'Dashboard menu must use the existing booking capability.');
     check($menus['simple-booking-system'][5][1] === 'render_members_page', 'Existing members route must be preserved.');
 
-    $wpdb->db->exec("INSERT INTO wp_sbs_members VALUES
+    $wpdb->db->exec("INSERT INTO wp_sbs_members (id, first_name, last_name, invite_disabled, email) VALUES
         (1, 'Alex', 'Runner', 0, 'alex@example.test'), (2, 'Bea', '<script>alert(1)</script>', 0, 'bea@example.test'),
         (3, 'Chris', 'Nobody', 1, 'chris@example.test'), (4, 'Dana', 'Cancelled', 0, 'dana@example.test'),
         (5, 'Erin', 'Gone', 0, 'erin@example.test'), (6, 'Alex', 'Runner', 0, 'alex2@example.test'), (7, 'Zero', 'Start', 0, 'zero@example.test')");
+    $wpdb->db->exec("UPDATE wp_sbs_members SET invite_token_hash = 'test', invite_token_encrypted = ''");
+    $page = members_page();
+    check(count(column($page, 1, 1)) === 7, 'All members must be shown by default.');
+    check($page->query('//select[@name="sbs_member_status"]/option[@value="all" and @selected]')->length === 1, 'The all-members filter must be selected by default.');
+    $page = members_page(['sbs_member_status' => 'inactive']);
+    check(column($page, 1, 1) === ['Chris Nobody'], 'The inactive filter must show only members with disabled invitations.');
+    check($page->query('//option[@value="inactive" and @selected]')->length === 1, 'The selected status must persist.');
+    $page = members_page(['sbs_member_status' => 'active']);
+    check(count(column($page, 1, 1)) === 6 && !in_array('Chris Nobody', column($page, 1, 1), true), 'The active filter must exclude members with disabled invitations.');
+    $page = members_page(['sbs_member_status' => 'active', 'sbs_member_search' => 'Runner']);
+    check(column($page, 1, 1) === ['Alex Runner', 'Alex Runner'], 'Name search must combine with the active filter.');
+    check($page->query('//a[contains(@href, "sbs_member_status=active") and text()="Clear search"]')->length === 1, 'Clearing search must preserve the status filter.');
+    $page = members_page(['sbs_member_status' => 'active', 'sbs_member_search' => 'Chris']);
+    check(column($page, 1, 1) === ['No members match the selected filters.'], 'A first-name match must not bypass the status filter.');
+    $page = members_page(['sbs_member_status' => 'inactive', 'sbs_member_search' => 'Runner']);
+    check(column($page, 1, 1) === ['No members match the selected filters.'], 'An empty filtered list must explain the result.');
+    $page = members_page(['sbs_member_status' => 'invalid']);
+    check(count(column($page, 1, 1)) === 7, 'Unknown status values must leave the list unfiltered.');
+    $page = members_page(['sbs_member_status' => ['active']]);
+    check(count(column($page, 1, 1)) === 7, 'Non-string status values must leave the list unfiltered.');
     $wpdb->db->exec("INSERT INTO wp_sbs_slots VALUES
         (1, '2030-03-30 12:00:00', '2030-03-30 13:30:00', 3),
         (2, '2030-03-31 00:30:00', '2030-03-31 02:30:00', 2),
@@ -240,7 +286,6 @@ try {
     check(column($page, 1, 1) === ['No upcoming time slots with open places.'], 'Empty schedules need an explicit empty state.');
     check(column($page, 3, 1) === ['All members have bookings.'], 'Empty no-bookings list needs an explicit empty state.');
 
-    $wpdb->db->exec('ALTER TABLE wp_sbs_members ADD COLUMN invite_token_hash TEXT');
     $token = str_repeat('a', 64);
     $wpdb->db->exec("INSERT INTO wp_sbs_members (id, invite_disabled, invite_token_hash) VALUES (1, 1, '" . hash('sha256', $token) . "')");
     $find_member = new ReflectionMethod($plugin, 'find_member_by_token');
@@ -250,7 +295,6 @@ try {
     check($find_member->invoke($plugin, $token) !== null, 'The same booking link must work once invitations are enabled.');
 
     $wpdb->db->sqliteCreateFunction('UTC_TIMESTAMP', function () { return current_time('mysql', true); }, 0);
-    $wpdb->db->exec('ALTER TABLE wp_sbs_members ADD COLUMN invite_token_encrypted TEXT');
     $wpdb->db->exec("INSERT INTO wp_sbs_slots VALUES
         (1, '2030-04-10 10:00:00', '2030-04-10 11:00:00', 1), (2, '2030-05-10 10:00:00', '2030-05-10 11:00:00', 1)");
     $wpdb->db->exec("INSERT INTO wp_sbs_seasons VALUES (3, 'May season', '2030-05-01', '2030-05-31')");
